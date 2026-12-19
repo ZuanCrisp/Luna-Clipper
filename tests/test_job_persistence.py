@@ -87,6 +87,40 @@ class TestJobPersistence(unittest.TestCase):
         worker.assert_not_called()
         self.assertEqual(TestClient(app).post("/api/retry/ffffffff").status_code, 404)
 
+    def test_status_survives_transient_deepcopy_runtime_error(self):
+        self._write_saved_job("processing")
+        app_module._restore_jobs()
+        real_deepcopy = app_module.copy.deepcopy
+        calls = {"n": 0}
+
+        def flaky_deepcopy(obj):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("dictionary changed size during iteration")
+            return real_deepcopy(obj)
+
+        with patch.object(app_module.copy, "deepcopy", side_effect=flaky_deepcopy):
+            res = TestClient(app).get(f"/api/status/{self.job_id}")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["id"], self.job_id)
+
+    def test_concurrent_retry_only_allows_one_worker(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        self._write_saved_job("processing")
+        app_module._restore_jobs()
+
+        def do_retry(_):
+            return TestClient(app).post(f"/api/retry/{self.job_id}").status_code
+
+        with patch.object(app_module, "_worker_process") as worker, \
+                patch.object(app_module, "external_url_problem", return_value=None):
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                codes = list(pool.map(do_retry, range(4)))
+        self.assertEqual(codes.count(200), 1)
+        self.assertEqual(codes.count(409), 3)
+        self.assertEqual(worker.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
