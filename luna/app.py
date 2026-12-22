@@ -269,7 +269,7 @@ JOB_FILE = "job.json"
 INTERRUPTED_ERROR = "Interrupted by a server restart. Retry to continue from what was already downloaded."
 
 
-def _snapshot_job(job_id: str) -> Optional[Dict[str, Any]]:
+async def _snapshot_job(job_id: str) -> Optional[Dict[str, Any]]:
     """Return a consistent deep copy of a job dict, retrying briefly if a worker mutates it mid-copy."""
     for _ in range(3):
         with _JOBS_LOCK:
@@ -280,7 +280,7 @@ def _snapshot_job(job_id: str) -> Optional[Dict[str, Any]]:
                 return copy.deepcopy(job)
             except RuntimeError:
                 pass
-        time.sleep(0.01)
+        await asyncio.sleep(0.01)
     with _JOBS_LOCK:
         job = jobs.get(job_id)
         return dict(job) if job is not None else None
@@ -3348,7 +3348,7 @@ async def api_retry(job_id: str, background_tasks: BackgroundTasks):
 
 @app.get("/api/status/{job_id}")
 async def api_status(job_id: str):
-    snapshot = _snapshot_job(job_id)
+    snapshot = await _snapshot_job(job_id)
     if snapshot is None:
         raise HTTPException(status_code=404, detail="Job not found")
     with _JOBS_LOCK:
