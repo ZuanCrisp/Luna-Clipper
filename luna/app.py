@@ -255,6 +255,7 @@ app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
 app.mount("/output", StaticFiles(directory=OUTPUT_DIR), name="output")
 app.mount("/media-vault", DynamicStorageStaticFiles(directory=storage_root), name="media-vault")
 
+_JOBS_LOCK = threading.RLock()
 jobs: Dict[str, Dict] = {}
 
 # Cancellation is kept outside the job dict: a threading.Event cannot be JSON-encoded
@@ -268,16 +269,35 @@ JOB_FILE = "job.json"
 INTERRUPTED_ERROR = "Interrupted by a server restart. Retry to continue from what was already downloaded."
 
 
+async def _snapshot_job(job_id: str) -> Optional[Dict[str, Any]]:
+    """Return a consistent deep copy of a job dict, retrying briefly if a worker mutates it mid-copy."""
+    for _ in range(3):
+        with _JOBS_LOCK:
+            job = jobs.get(job_id)
+            if job is None:
+                return None
+            try:
+                return copy.deepcopy(job)
+            except RuntimeError:
+                pass
+        await asyncio.sleep(0.01)
+    with _JOBS_LOCK:
+        job = jobs.get(job_id)
+        return dict(job) if job is not None else None
+
+
 def _save_job(job_id: str) -> None:
     """Write output/<job>/job.json. Write-then-rename, so a crash never leaves half a file."""
-    job = jobs.get(job_id)
-    if job is None:
-        return
+    with _JOBS_LOCK:
+        job = jobs.get(job_id)
+        if job is None:
+            return
+        req_copy = job_requests.get(job_id)
+        try:
+            data = json.dumps({"job": copy.deepcopy(job), "request": req_copy})
+        except RuntimeError:
+            return  # the worker changed the dict mid-copy; the next save picks it up
     folder = os.path.join(OUTPUT_DIR, job_id)
-    try:
-        data = json.dumps({"job": copy.deepcopy(job), "request": job_requests.get(job_id)})
-    except RuntimeError:
-        return  # the worker changed the dict mid-copy; the next save picks it up
     os.makedirs(folder, exist_ok=True)
     tmp = os.path.join(folder, JOB_FILE + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
@@ -3250,12 +3270,14 @@ def _retryable(job_id: str) -> bool:
 @app.post("/api/retry/{job_id}")
 async def api_retry(job_id: str, background_tasks: BackgroundTasks):
     """Run a failed job again in its own folder, so finished or partial downloads are reused."""
-    if job_id not in jobs:
-        raise HTTPException(status_code=404, detail="Job not found")
-    if not _retryable(job_id):
-        raise HTTPException(status_code=409, detail="Only a failed job can be retried")
+    with _JOBS_LOCK:
+        if job_id not in jobs:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if not _retryable(job_id):
+            raise HTTPException(status_code=409, detail="Only a failed job can be retried")
+        saved_req = dict(job_requests[job_id])
     try:
-        req = ProcessRequest(**job_requests[job_id])
+        req = ProcessRequest(**saved_req)
     except Exception:
         raise HTTPException(status_code=409, detail="This job's saved settings are no longer valid")
     problem = external_url_problem(req.url)
@@ -3306,27 +3328,33 @@ async def api_retry(job_id: str, background_tasks: BackgroundTasks):
                 headers={"X-Luna-Error-Code": "DURATION_TOO_SHORT_FOR_CUSTOM_CLIPS"},
             )
 
-    jobs[job_id].update(
-        quality=req.quality,
-        status="queued", stage="queued", stage_detail="", progress=0.0,
-        step_progress=0.0, updated_at=time.time(),
-        cancelled=False, results=[], error=None, error_detail=None,
-    )
-    jobs[job_id]["logs"].append("Retrying...")
-    job_cancel_events[job_id] = threading.Event()
-    job_finished.discard(job_id)
+    with _JOBS_LOCK:
+        if job_id not in jobs:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if not _retryable(job_id):
+            raise HTTPException(status_code=409, detail="Only a failed job can be retried")
+        jobs[job_id].update(
+            quality=req.quality,
+            status="queued", stage="queued", stage_detail="", progress=0.0,
+            step_progress=0.0, updated_at=time.time(),
+            cancelled=False, results=[], error=None, error_detail=None,
+        )
+        jobs[job_id]["logs"].append("Retrying...")
+        job_cancel_events[job_id] = threading.Event()
+        job_finished.discard(job_id)
     background_tasks.add_task(_worker_process, job_id, req)
     return {"job_id": job_id, "status": "queued"}
 
 
 @app.get("/api/status/{job_id}")
 async def api_status(job_id: str):
-    job = jobs.get(job_id)
-    if job is None:
+    snapshot = await _snapshot_job(job_id)
+    if snapshot is None:
         raise HTTPException(status_code=404, detail="Job not found")
-    # The worker thread mutates this dict continuously; copy before serializing.
-    idle_sec = round(max(0.0, time.time() - float(job.get("updated_at") or time.time())), 1)
-    return {**copy.deepcopy(job), "idle_sec": idle_sec, "retryable": _retryable(job_id)}
+    with _JOBS_LOCK:
+        retryable = _retryable(job_id)
+    idle_sec = round(max(0.0, time.time() - float(snapshot.get("updated_at") or time.time())), 1)
+    return {**snapshot, "idle_sec": idle_sec, "retryable": retryable}
 
 
 def _resolve_job_result_file(job_id: str, filename: str) -> Optional[str]:
@@ -3431,21 +3459,22 @@ async def api_download_zip(job_id: str, background_tasks: BackgroundTasks):
 
 @app.post("/api/cancel/{job_id}")
 async def api_cancel(job_id: str):
-    job = jobs.get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found")
+    with _JOBS_LOCK:
+        job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
 
-    if job.get("status") in ("completed", "failed", "cancelled"):
-        # Cancelling a finished job used to delete its output folder, so every
-        # download link for that job started returning 404.
-        return {"status": job.get("status"), "job_id": job_id, "detail": "Job already finished"}
+        if job.get("status") in ("completed", "failed", "cancelled"):
+            # Cancelling a finished job used to delete its output folder, so every
+            # download link for that job started returning 404.
+            return {"status": job.get("status"), "job_id": job_id, "detail": "Job already finished"}
 
-    event = job_cancel_events.setdefault(job_id, threading.Event())
-    event.set()
-    job["cancelled"] = True
-    job["status"] = "cancelled"
-    job["stage"] = "cancelled"
-    job["logs"].append("Cancellation requested; stopping the worker...")
+        event = job_cancel_events.setdefault(job_id, threading.Event())
+        event.set()
+        job["cancelled"] = True
+        job["status"] = "cancelled"
+        job["stage"] = "cancelled"
+        job["logs"].append("Cancellation requested; stopping the worker...")
 
     # The worker owns the folder cleanup (it may still be writing while ffmpeg/yt-dlp
     # are alive; deleting underneath them produced WinError 32 and orphaned partials).
