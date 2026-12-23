@@ -3405,27 +3405,73 @@ async def api_vault_download_file(item_id: str):
     )
 
 
+def _remove_temp_file(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _unique_zip_arcname(filename: str, seen_names: set[str]) -> str:
+    stem, ext = os.path.splitext(filename)
+    candidate = filename
+    counter = 2
+    while candidate.lower() in seen_names:
+        candidate = f"{stem}_{counter}{ext}"
+        counter += 1
+    seen_names.add(candidate.lower())
+    return candidate
+
+
 @app.get("/api/download-zip/{job_id}")
 async def api_download_zip(job_id: str, background_tasks: BackgroundTasks):
     if job_id not in jobs or jobs[job_id].get("status") != "completed":
         raise HTTPException(status_code=400, detail="Job is not complete or was not found")
 
     _safe_output_job_dir(job_id)
+    vault_root = get_storage_root()
+    entries: List[Tuple[str, str]] = []
+    seen_paths: set[str] = set()
+    seen_arcnames: set[str] = set()
+
+    for item in jobs[job_id].get("results") or []:
+        if not isinstance(item, dict):
+            continue
+        fname = item.get("filename")
+        if not isinstance(fname, str) or not fname.strip():
+            continue
+        vpath = item.get("vault_file_path")
+        if isinstance(vpath, str) and vpath and os.path.isfile(vpath) and _path_is_inside(vpath, [vault_root]):
+            file_full: Optional[str] = vpath
+        else:
+            file_full = _resolve_job_result_file(job_id, fname)
+        if not file_full or not os.path.isfile(file_full):
+            continue
+        norm_path = os.path.normcase(os.path.abspath(file_full))
+        if norm_path in seen_paths:
+            continue
+        base_name = os.path.basename(fname)
+        if base_name in ("", ".", ".."):
+            continue
+        seen_paths.add(norm_path)
+        entries.append((file_full, _unique_zip_arcname(base_name, seen_arcnames)))
+
+    if not entries:
+        raise HTTPException(status_code=404, detail="No downloadable files found for this job")
+
     zip_filename = f"media_{job_id}.zip"
     fd, zip_path = tempfile.mkstemp(prefix=f"luna_{job_id}_", suffix=".zip")
-    os.close(fd)
-
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-        for item in jobs[job_id].get("results", []):
-            fname = item.get("filename")
-            if not fname:
-                continue
-            file_full = _resolve_job_result_file(job_id, fname)
-            if file_full and os.path.isfile(file_full):
-                zipf.write(file_full, arcname=fname)
+    try:
+        os.close(fd)
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
+            for file_full, arcname in entries:
+                zipf.write(file_full, arcname=arcname)
+    except BaseException:
+        _remove_temp_file(zip_path)
+        raise
 
     # Temporary file, removed after the response is sent instead of piling up in output/.
-    background_tasks.add_task(os.remove, zip_path)
+    background_tasks.add_task(_remove_temp_file, zip_path)
     return FileResponse(zip_path, filename=zip_filename, media_type="application/zip")
 
 
