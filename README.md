@@ -1,9 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="luna/assets/dark-banner.png">
-    <source media="(prefers-color-scheme: light)" srcset="luna/assets/light-banner.png">
-    <img src="luna/assets/light-banner.png" alt="Luna" width="100%" />
-  </picture>
+  <img src="luna/assets/banner.png" alt="Luna" width="100%" />
 </p>
 <div align="center">
 
