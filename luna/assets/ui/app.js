@@ -8734,7 +8734,8 @@ function isFullVideoStudioProject(proj) {
     proj.action === 'manual_clip' ||
     (proj.category || '').toLowerCase().includes('trim')
   );
-  if (isTrim || isAiClipperProject(proj)) return false;
+  // Trimmer workspaces open in Full Video Studio: their trims are plain video files.
+  if (!isTrim && isAiClipperProject(proj)) return false;
   return Array.isArray(proj.files) && proj.files.some(isVideoVaultFile);
 }
 
@@ -9390,7 +9391,8 @@ async function openProjectPage(projectId) {
   if (clipperId) clipperId.innerText = `ID: ${proj.project_id}`;
   const btnOpenStudio = document.getElementById('btnOpenAiClipperStudio');
   if (btnOpenStudio) {
-    const canOpenStudio = isAiShortClipsProject(proj);
+    // Trimmer workspaces render in this view too; the server opens them in Full Video Studio.
+    const canOpenStudio = isAiShortClipsProject(proj) || isFullVideoStudioProject(proj);
     btnOpenStudio.classList.toggle('hidden', !canOpenStudio);
     btnOpenStudio.href = canOpenStudio ? `/studio/${encodeURIComponent(proj.project_id)}` : '#';
   }
