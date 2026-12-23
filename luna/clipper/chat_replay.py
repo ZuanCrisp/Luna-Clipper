@@ -31,8 +31,8 @@ KICK_MAX_REQUESTS = 1500
 KICK_MIN_STEP_S = 5.0
 KICK_WORKERS = 6
 # Longest a job waits for the chat replay once its transcript is ready. YouTube serves about an
-# hour of chat in 90 seconds.
-CHAT_WAIT_S = 600.0
+# hour of chat in 90 seconds, so cap the wait at 3 minutes to avoid stalling long VODs.
+CHAT_WAIT_S = 180.0
 
 
 def fetch_youtube_live_chat(
@@ -180,20 +180,34 @@ def _save_chat_cache(path: str, messages: List[ChatMessage]) -> None:
         print(f"[chat/kick] could not cache chat replay: {exc}", flush=True)
 
 
+class _CombinedStopEvent:
+    """Stop signal set when the job is cancelled or waiting for chat times out."""
+
+    def __init__(self, stop_event: threading.Event, cancel_event: Optional[threading.Event] = None):
+        self._stop_event = stop_event
+        self._cancel_event = cancel_event
+
+    def is_set(self) -> bool:
+        return self._stop_event.is_set() or (
+            self._cancel_event is not None and self._cancel_event.is_set()
+        )
+
+
 class ChatFetch:
     """Fetch the chat replay in the background while the transcript is being made."""
 
     def __init__(self, url: str, info: Dict, is_kick: bool, out_dir: str, cancel_event: Optional[threading.Event] = None):
         self.messages: List[ChatMessage] = []
         self._cancel_event = cancel_event
+        self._stop_event = threading.Event()
+        self._stop_signal = _CombinedStopEvent(self._stop_event, cancel_event)
         self._thread = threading.Thread(target=self._run, args=(url, dict(info or {}), is_kick, out_dir), daemon=True)
         self._thread.start()
 
     def _run(self, url: str, info: Dict, is_kick: bool, out_dir: str) -> None:
-        cancel = self._cancel_event
         try:
             if not is_kick:
-                self.messages = fetch_youtube_live_chat(url, out_dir, video_id=info.get("id"), cancel_event=cancel)
+                self.messages = fetch_youtube_live_chat(url, out_dir, video_id=info.get("id"), cancel_event=self._stop_signal)
                 return
             cache_id = source_cache_id(url)
             cache_path = os.path.join(out_dir, f"chat_{cache_id}.kick_chat.json") if cache_id else ""
@@ -205,9 +219,9 @@ class ChatFetch:
                 str(info.get("channel_id") or ""),
                 float(info.get("timestamp") or 0.0),
                 float(info.get("duration") or 0.0),
-                cancel_check=cancel.is_set if cancel is not None else None,
+                cancel_check=self._stop_signal.is_set,
             )
-            if messages and cache_path and not (cancel is not None and cancel.is_set()):
+            if messages and cache_path and not self._stop_signal.is_set():
                 _save_chat_cache(cache_path, messages)
             self.messages = messages
         except Exception as exc:
@@ -218,9 +232,11 @@ class ChatFetch:
         deadline = time.monotonic() + timeout
         while self._thread.is_alive() and time.monotonic() < deadline:
             if self._cancel_event is not None and self._cancel_event.is_set():
+                self._stop_event.set()
                 return []
             self._thread.join(0.25)
         if self._thread.is_alive():
+            self._stop_event.set()
             print("[chat] chat replay is still loading, continuing without it", flush=True)
             return []
         return self.messages

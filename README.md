@@ -47,7 +47,7 @@ Edit downloaded videos on a multi-block timeline with Auto Cut Silence, 2D Speed
 
 ### Workspace
 
-Browse your local library by platform or mode, search titles and captions, and keep YouTube, Audio MP3, Video Trimmer, and AI Short Clips in separate workspaces.
+Browse your local library by platform or mode, search titles and captions, and keep YouTube, Kick, Audio MP3, Video Trimmer, and AI Short Clips in separate workspaces.
 
 <p align="center">
   <img src="luna/assets/screenshots/luna-workspace.png" alt="Luna Workspace gallery with platform filters, Audio MP3 and AI Clipper labels, and instant search" width="100%" />
@@ -144,6 +144,8 @@ docker compose up -d --build                                  # production mode
 docker compose -f compose.yaml -f compose.dev.yaml up --build # development, reloads on save
 ```
 
+Pass `--build-arg WITH_WHISPER=1` to include local Faster-Whisper or `--build-arg WITH_MCP=1` to include the MCP server (see [MCP.md](MCP.md)).
+
 Inside a container, the Settings folder picker and Open Folder button cannot reach your desktop. Open `media-vault/` on the host instead, because Compose fixes `MEDIA_STORAGE_DIR` to the mounted volume.
 
 ## Update
@@ -158,7 +160,7 @@ You can also update from a terminal by re-running the install command above, or 
 | --- | --- | --- |
 | Video & MP3 download | None | Downloads video or 320 kbps MP3 from YouTube, Kick, TikTok, and Instagram |
 | AI Short Clips | Optional (`Local (No API Key)` default, or Gemini / OpenAI-compatible + Groq / ElevenLabs) | Picks viral moments and renders `9:16`, `1:1`, `3:4`, or `16:9` clips (`3-15` clips, Auto or Custom duration) with Face Track, Dual Split, Gaming Split, Screencast Blur, Free & Fast Mode, local low-bitrate audio scoring (`<= 2h`), and MP4 video-stream verification |
-| Full Video Studio | None | Non-destructive NLE for downloaded videos: multi-block timeline cuts, Auto Cut Silence, 2D Speed Curve, aspect ratio reframing, 6 Looks + Adjust, Smart Audio, multi-layer audio, and GPU-accelerated export |
+| Full Video Studio | None | Non-destructive NLE for downloaded videos and Video Trimmer workspaces: multi-block timeline cuts, Auto Cut Silence, 2D Speed Curve, aspect ratio reframing, 6 Looks + Adjust, Smart Audio, multi-layer audio, and GPU-accelerated export |
 | AI Clipper Studio | None | Edits AI-generated clips locally with 6 subtitle styles (Selene, Amber Karaoke, Crisp Clean, Pill Box, Condensed Impact, Word Focus), subtitle translation, Check Frame preview, background music slice picker, Multi-Ratio batch export, and non-destructive MP4 export |
 | Manual Video Trimmer | None | Cuts exact timestamp ranges (`1-20` segments) without AI |
 | Workspace | None | Organizes, previews, searches, bulk-selects, renames, and manages local downloads and clips |

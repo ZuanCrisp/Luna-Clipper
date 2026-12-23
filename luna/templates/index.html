@@ -1238,13 +1238,13 @@
             <tr class="hover:bg-white/[0.02]">
               <td class="py-4 pl-0 pr-5 align-top whitespace-nowrap">
                 <div class="font-semibold text-white">Full HD Video</div>
-                <span class="block mt-0.5 text-[11px] text-zinc-400">YouTube · Reels · TikTok</span>
+                <span class="block mt-0.5 text-[11px] text-zinc-400">YouTube · Kick · Reels · TikTok</span>
               </td>
               <td class="py-4 px-4 align-top whitespace-nowrap">
                 <div class="font-mono text-zinc-200 text-[12.5px]">1080p / 720p · Crop</div>
                 <span class="block mt-0.5 text-[11px] text-zinc-400">No API key</span>
               </td>
-              <td class="py-4 pl-4 pr-0 align-top text-zinc-400">Download full YouTube videos (1080p or 720p at highest native frame rate, with optional aspect ratio crop), Instagram Reels, or clean TikTok MP4s, ready to edit in Full Video Studio.</td>
+              <td class="py-4 pl-4 pr-0 align-top text-zinc-400">Download full YouTube videos (1080p or 720p at highest native frame rate, with optional aspect ratio crop), Kick clips or VODs, Instagram Reels, or clean TikTok MP4s, ready to edit in Full Video Studio.</td>
             </tr>
 
             <tr class="hover:bg-white/[0.02]">
@@ -1274,7 +1274,7 @@
             <tr class="hover:bg-white/[0.02]">
               <td class="py-4 pl-0 pr-5 align-top whitespace-nowrap">
                 <div class="font-semibold text-white">Audio MP3</div>
-                <span class="block mt-0.5 text-[11px] text-zinc-400">YouTube · Reels · TikTok</span>
+                <span class="block mt-0.5 text-[11px] text-zinc-400">YouTube · Kick · Reels · TikTok</span>
               </td>
               <td class="py-4 px-4 align-top whitespace-nowrap">
                 <div class="font-mono text-zinc-200 text-[12.5px]">320 kbps stereo .MP3</div>
@@ -1355,7 +1355,7 @@
                 <div class="font-semibold text-white">Full Video Studio</div>
                 <span class="block mt-0.5 text-[11px] text-zinc-400">Non-Destructive NLE</span>
               </td>
-              <td class="py-4 px-4 align-top text-zinc-300">YouTube Full Video, Instagram Reels, TikTok MP4</td>
+              <td class="py-4 px-4 align-top text-zinc-300">YouTube Full Video, Video Trimmer, Kick, Instagram Reels, TikTok MP4</td>
               <td class="py-4 pl-4 pr-0 align-top text-zinc-400">Multi-block timeline cuts, Auto Cut Silence, 2D Speed Curve, Aspect Ratio reframing, 6 Looks + 7 Adjust sliders, Smart Audio, multi-layer music &amp; volume keyframes, and MP3 extraction.</td>
             </tr>
             <tr class="hover:bg-white/[0.02]">
@@ -1505,7 +1505,7 @@
             <span class="text-zinc-400 font-mono text-[11px]">Settings &rarr; AI Providers</span>
           </div>
           <p class="text-xs text-zinc-400 leading-relaxed">
-            Studio downloads (Full HD Video, Video Trimmer, Instagram Reels, TikTok Clean, and Audio MP3) work with zero API keys. In AI Clipper, you can run without AI API keys using <strong>Local (No API Key)</strong> + <strong>Auto (YouTube Captions First)</strong> (internet is still required to fetch YouTube videos and captions), or add cloud keys in <strong>Settings &rarr; AI Providers</strong> using the key-link shortcut, hover info hints, <strong>Test Connection</strong>, <strong>Change Key</strong>, or Trash key removal:
+            Studio downloads (Full HD Video, Video Trimmer, Kick, Instagram Reels, TikTok Clean, and Audio MP3) work with zero API keys. In AI Clipper, you can run without AI API keys using <strong>Local (No API Key)</strong> + <strong>Auto (YouTube Captions First)</strong> (internet is still required to fetch videos and captions), or add cloud keys in <strong>Settings &rarr; AI Providers</strong> using the key-link shortcut, hover info hints, <strong>Test Connection</strong>, <strong>Change Key</strong>, or Trash key removal:
           </p>
           <ul class="guide-flow-step-points">
             <li><strong>Clip Analysis Provider:</strong> Choose Auto, OpenAI-compatible (OpenAI, OpenRouter, custom base URLs with automatic chat model loading), Google Gemini, or Local (No API Key) local scoring using captions, heatmap, and audio cues.</li>
@@ -1539,7 +1539,7 @@
         <!-- Item 5: Optional Add-ons -->
         <div class="pt-6 space-y-2.5">
           <div class="flex items-center justify-between gap-2 text-xs">
-            <span class="text-sm font-semibold text-white">5. Optional Extras (Local Faster-Whisper &amp; MCP Server)</span>
+            <span class="text-sm font-semibold text-white">5. Optional Extras (Local Faster-Whisper, Stream Alert OCR &amp; MCP Server)</span>
             <span class="text-zinc-400 font-mono text-[11px]">optional packages</span>
           </div>
           <div class="subpage-cmd-box" onclick="copySnippet('pip install -r requirements-whisper.txt', this)">
@@ -1562,7 +1562,7 @@
             </button>
           </div>
           <p class="text-xs text-zinc-400 leading-relaxed">
-            <code class="font-mono text-zinc-300">faster-whisper</code> is omitted from the default installer to keep downloads lightweight. Install <code class="font-mono text-zinc-300">requirements-whisper.txt</code> inside your <code class="font-mono text-zinc-300">.venv</code> to enable offline transcription, or <code class="font-mono text-zinc-300">requirements-mcp.txt</code> to expose Luna tools via <code class="font-mono text-zinc-300">luna/mcp_server.py</code>.
+            <code class="font-mono text-zinc-300">faster-whisper</code> is omitted from the default installer to keep downloads lightweight. Install <code class="font-mono text-zinc-300">requirements-whisper.txt</code> inside your <code class="font-mono text-zinc-300">.venv</code> to enable offline transcription, <code class="font-mono text-zinc-300">requirements-signals.txt</code> to read on-screen donation alerts with RapidOCR on finished livestream VODs, or <code class="font-mono text-zinc-300">requirements-mcp.txt</code> to expose Luna tools via <code class="font-mono text-zinc-300">luna/mcp_server.py</code>.
           </p>
         </div>
 
@@ -1594,14 +1594,14 @@
         <div class="py-3.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-6 text-xs">
           <span class="font-semibold text-white">Strict Workspace Isolation</span>
           <p class="text-zinc-400 leading-relaxed">
-            Every workspace carries a clear type label (<code class="font-mono text-zinc-300">YouTube</code>, <code class="font-mono text-zinc-300">Instagram Reels</code>, <code class="font-mono text-zinc-300">TikTok</code>, <code class="font-mono text-zinc-300">Video Trimmer</code>, <code class="font-mono text-zinc-300">Audio MP3</code>, or <code class="font-mono text-zinc-300">AI Clipper</code>). When downloading into an existing workspace, <strong>Use Existing</strong> shows only matching types and blocks cross-type merges so video, trimmer, and MP3 libraries stay clean. <strong>AI Short Clips</strong> always creates a new workspace.
+            Every workspace carries a clear type label (<code class="font-mono text-zinc-300">YouTube</code>, <code class="font-mono text-zinc-300">Kick</code>, <code class="font-mono text-zinc-300">Instagram Reels</code>, <code class="font-mono text-zinc-300">TikTok</code>, <code class="font-mono text-zinc-300">Video Trimmer</code>, <code class="font-mono text-zinc-300">Audio MP3</code>, or <code class="font-mono text-zinc-300">AI Clipper</code>). When downloading into an existing workspace, <strong>Use Existing</strong> shows only matching types and blocks cross-type merges so video, trimmer, and MP3 libraries stay clean. <strong>AI Short Clips</strong> always creates a new workspace.
           </p>
         </div>
 
         <div class="py-3.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-6 text-xs">
           <span class="font-semibold text-white">Open in Luna Studio</span>
           <p class="text-zinc-400 leading-relaxed">
-            Launch <strong>Full Video Studio</strong> directly from YouTube Full Video, Instagram Reels, or TikTok MP4 workspaces, or <strong>AI Clipper Studio</strong> from AI Short Clips. Clicking <strong>Export</strong> saves a new <code class="font-mono text-zinc-300">*_edited.mp4</code> right inside the same workspace while leaving your original source file untouched.
+            Launch <strong>Full Video Studio</strong> directly from YouTube Full Video, Video Trimmer, Kick, Instagram Reels, or TikTok MP4 workspaces, or <strong>AI Clipper Studio</strong> from AI Short Clips. Clicking <strong>Export</strong> saves a new <code class="font-mono text-zinc-300">*_edited.mp4</code> right inside the same workspace while leaving your original source file untouched.
           </p>
         </div>
 
@@ -1615,7 +1615,7 @@
         <div class="py-3.5 grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-6 text-xs">
           <span class="font-semibold text-white">Move Storage &amp; Storage Breakdown</span>
           <p class="text-zinc-400 leading-relaxed">
-            Change the active storage root anytime from <strong>Settings &rarr; Media Storage &rarr; Move Folder</strong> to relocate or migrate saved media. The interactive <strong>Media Storage</strong> donut chart shows exact usage across <code class="font-mono text-zinc-300">AI Clipper</code>, <code class="font-mono text-zinc-300">YouTube Video</code>, <code class="font-mono text-zinc-300">Video Trimmer</code>, <code class="font-mono text-zinc-300">Instagram Reels</code>, <code class="font-mono text-zinc-300">TikTok</code>, and <code class="font-mono text-zinc-300">Audio MP3</code>.
+            Change the active storage root anytime from <strong>Settings &rarr; Media Storage &rarr; Move Folder</strong> to relocate or migrate saved media. The interactive <strong>Media Storage</strong> donut chart shows exact usage across <code class="font-mono text-zinc-300">AI Clipper</code>, <code class="font-mono text-zinc-300">YouTube Video</code>, <code class="font-mono text-zinc-300">Video Trimmer</code>, <code class="font-mono text-zinc-300">Kick</code>, <code class="font-mono text-zinc-300">Instagram Reels</code>, <code class="font-mono text-zinc-300">TikTok</code>, and <code class="font-mono text-zinc-300">Audio MP3</code>.
           </p>
         </div>
 
@@ -1722,7 +1722,7 @@
             </svg>
           </div>
           <p class="text-xs text-zinc-400 mt-2 hidden leading-relaxed">
-            Luna enforces strict workspace type isolation so Full Video, Video Trimmer, Audio MP3, Instagram Reels, TikTok, and AI Clipper libraries stay cleanly separated and open in the right Studio mode. AI Short Clips always requires a new workspace name so each clipping run keeps its own Clipper Canvas, source metadata, and transcripts.
+            Luna enforces strict workspace type isolation so Full Video, Video Trimmer, Audio MP3, Kick, Instagram Reels, TikTok, and AI Clipper libraries stay cleanly separated and open in the right Studio mode. AI Short Clips always requires a new workspace name so each clipping run keeps its own Clipper Canvas, source metadata, and transcripts.
           </p>
         </div>
 

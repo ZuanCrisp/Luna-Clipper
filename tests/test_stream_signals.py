@@ -269,6 +269,24 @@ class TestKickChatCache(unittest.TestCase):
             self.assertEqual(fetch.result(timeout=20), [])
             self.assertLess(time.monotonic() - started, 5)
 
+    def test_timeout_signals_background_fetch_to_stop(self):
+        started, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        seen = {}
+
+        def slow_fetch(_url, _out_dir, video_id=None, cancel_event=None):
+            seen["cancel_event"] = cancel_event
+            started.set()
+            release.wait(20)
+            return []
+
+        with patch.object(chat_replay, "fetch_youtube_live_chat", side_effect=slow_fetch):
+            fetch = chat_replay.ChatFetch(YT_URL, {"id": "abcdefghijk"}, False, "unused")
+            self.assertTrue(started.wait(2.0))
+            self.assertEqual(fetch.result(timeout=0.1), [])
+        self.assertIsNotNone(seen.get("cancel_event"))
+        self.assertTrue(seen["cancel_event"].is_set())
+
 
 class TestPipelineReadsSignalsOnlyForStreams(unittest.TestCase):
     def _run(self, *, live_status="was_live", duration=1000, zero_api=True, env=None, fast_mode=True):
