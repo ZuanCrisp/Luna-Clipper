@@ -93,8 +93,10 @@ from .clipper.downloader import (
     YTDLP_DOWNLOAD_TUNING,
     ActiveLivestreamError,
     create_youtube_dl,
+    is_kick_url,
     prune_video_cache,
     reject_active_livestream_filter,
+    source_cache_id,
 )
 from .clipper.highlights import clean_caption
 from .cookies import (
@@ -444,7 +446,7 @@ def external_url_problem(url: str) -> Optional[str]:
     hostname_lower = hostname.lower().strip("[]")
     # yt-dlp would fetch any URL it is given, so only hand it the sites Luna supports.
     if detect_platform(url) == "unknown":
-        return "Only YouTube, TikTok and Instagram links are supported."
+        return "Only YouTube, Kick, TikTok and Instagram links are supported."
     try:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
     except ValueError:
@@ -500,7 +502,7 @@ def friendly_error_message(
     text = raw.lower()
     if "this live event will begin" in text or "premieres in" in text:
         return (
-            "This YouTube livestream or premiere has not started yet. "
+            "This livestream or premiere has not started yet. "
             "Wait until it finishes, then try again."
         )
     if any(hint in text for hint in _NETWORK_ERROR_HINTS):
@@ -650,6 +652,7 @@ _PLATFORM_DOMAINS = {
     "tiktok.com": "tiktok",
     "instagram.com": "instagram",
     "instagr.am": "instagram",
+    "kick.com": "kick",
 }
 
 
@@ -700,11 +703,24 @@ def _enforce_youtube_short_policy(req: "ProcessRequest") -> "ProcessRequest":
 
 
 def _enforce_ai_clip_platform_policy(req: "ProcessRequest") -> None:
-    """Reject non-YouTube URLs when AI Clipper is requested."""
-    if req.action in ("type_yt_ai_clip", "ai_clip") and detect_platform(req.url) != "youtube":
+    """Reject URLs AI Clipper cannot clip, and keep Kick links in the modes that support them."""
+    platform = detect_platform(req.url)
+    if req.action not in ("type_yt_ai_clip", "ai_clip"):
+        if platform == "kick" and req.action not in ("type_kick_video", "type_kick_mp3", "mp3"):
+            raise HTTPException(status_code=400, detail="Kick links can be downloaded as video or MP3, or clipped in AI Clipper.")
+        return
+    if platform not in ("youtube", "kick"):
         raise HTTPException(
             status_code=400,
-            detail="AI Clipper only supports YouTube URLs. Use Downloader in Studio for Instagram or TikTok.",
+            detail="AI Clipper only supports YouTube URLs and Kick VODs. Use Downloader in Studio for Instagram or TikTok.",
+        )
+    if platform == "kick" and not source_cache_id(req.url.strip()):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "AI Clipper needs a finished Kick VOD link (kick.com/<channel>/videos/<id>). "
+                "Kick clips can be downloaded in Studio."
+            ),
         )
 
 
@@ -1099,8 +1115,12 @@ def download_mp3(
     postprocessor_hook: Optional[Callable] = None,
     meta_out: Optional[Dict[str, Any]] = None,
 ) -> str:
+    audio_fmt = "bestaudio[format_note*=original]/bestaudio/ba*/best"
+    if is_kick_url(url):
+        # Every Kick variant carries video, so take the smallest one instead of the full HD stream.
+        audio_fmt = "bestaudio/worst"
     base_opts = {
-        "format": "bestaudio[format_note*=original]/bestaudio/ba*/best",
+        "format": audio_fmt,
         "outtmpl": os.path.join(output_dir, "audio.%(ext)s"),
         "noplaylist": True,
         "match_filter": reject_active_livestream_filter,
@@ -1321,6 +1341,7 @@ class ProcessRequest(BaseModel):
         "type_yt_ai_clip", "type_yt_video", "type_yt_short", "type_yt_mp3",
         "type_ig_reels", "ig_reels", "type_ig_mp3", "type_tt_video", "tt_video",
         "type_tt_mp3", "type_yt_clip", "ai_clip", "mp3", "manual_clip",
+        "type_kick_video", "type_kick_mp3",
     ]
     num_clips: int = Field(5, ge=1, le=15)
     clip_duration_mode: Literal["auto", "custom"] = "auto"
@@ -1706,7 +1727,7 @@ async def api_info(req: InfoRequest):
     # 2. Extract full info with yt-dlp asynchronously if duration is still missing
     def _extract_ydl():
         opts = get_ytdl_base_opts({"skip_download": True, "noplaylist": True})
-        opts["socket_timeout"] = 10 if platform in ("tiktok", "instagram") else 6
+        opts["socket_timeout"] = 10 if platform in ("tiktok", "instagram", "kick") else 6
         if platform == "tiktok":
             opts["http_headers"] = _TIKTOK_BROWSER_HEADERS
 
@@ -1718,10 +1739,10 @@ async def api_info(req: InfoRequest):
 
     try:
         ydl_task = asyncio.to_thread(_extract_ydl)
-        timeout_sec = 12.0 if platform in ("tiktok", "instagram") else 8.0
+        timeout_sec = {"tiktok": 12.0, "instagram": 12.0, "kick": 20.0}.get(platform, 8.0)
         info = await asyncio.wait_for(ydl_task, timeout=timeout_sec)
         dur = info.get("duration") or fast_duration or 0
-        default_channel = "TikTok" if platform == "tiktok" else ("Instagram" if platform == "instagram" else "YouTube")
+        default_channel = {"tiktok": "TikTok", "instagram": "Instagram", "kick": "Kick"}.get(platform, "YouTube")
         return {
             "title": info.get("title") or fast_title or "Video",
             "duration": dur,
@@ -1731,7 +1752,7 @@ async def api_info(req: InfoRequest):
         }
     except Exception as e:
         if fast_title:
-            default_channel = "TikTok" if platform == "tiktok" else ("Instagram" if platform == "instagram" else "YouTube")
+            default_channel = {"tiktok": "TikTok", "instagram": "Instagram", "kick": "Kick"}.get(platform, "YouTube")
             return {
                 "title": fast_title,
                 "duration": fast_duration,
@@ -1917,6 +1938,7 @@ WORKSPACE_BUCKET_LABELS = {
     "audio_mp3": "Audio MP3",
     "ig_reels": "Instagram Reels",
     "tt_video": "TikTok Video",
+    "kick_video": "Kick Video",
 }
 
 
@@ -1934,6 +1956,8 @@ def get_action_workspace_bucket(action: Optional[str], platform: Optional[str] =
         return "ig_reels"
     if "tt_video" in act or act == "tiktok_video" or "tiktok" in plat:
         return "tt_video"
+    if "kick" in act or "kick" in plat:
+        return "kick_video"
     return "yt_video"
 
 
@@ -1960,6 +1984,8 @@ def get_project_workspace_bucket(proj: Optional[Dict[str, Any]]) -> str:
         return "ig_reels"
     if "tt_video" in act or "tiktok" in plat or "tiktok" in cat:
         return "tt_video"
+    if "kick" in act or "kick" in plat or "kick" in cat:
+        return "kick_video"
     return "yt_video"
 
 
@@ -2352,12 +2378,13 @@ def _worker_process(job_id: str, req: ProcessRequest):
 
     # A full video that changes aspect ratio definitely needs FFmpeg re-encoding;
     # park the download counter at 70 so the bar does not sit at 100 while ffmpeg works.
-    needs_conversion = action == "type_yt_video" and req.aspect_ratio != "original"
-    is_audio_mp3 = action in ("type_yt_mp3", "type_ig_mp3", "type_tt_mp3", "mp3")
+    needs_conversion = action in ("type_yt_video", "type_kick_video") and req.aspect_ratio != "original"
+    is_audio_mp3 = action in ("type_yt_mp3", "type_ig_mp3", "type_tt_mp3", "type_kick_mp3", "mp3")
     is_video_dl = action in (
         "type_yt_video", "type_yt_short",
         "type_ig_reels", "ig_reels",
         "type_tt_video", "tt_video",
+        "type_kick_video",
     )
     finished_pct = (
         70.0 if needs_conversion
@@ -2685,11 +2712,11 @@ def _worker_process(job_id: str, req: ProcessRequest):
                 jobs[job_id]["stage"] = "done"
                 jobs[job_id]["progress"] = 100.0
 
-        elif action in ("type_yt_video", "type_yt_short"):
+        elif action in ("type_yt_video", "type_yt_short", "type_kick_video"):
             if jobs.get(job_id, {}).get("cancelled"):
                 return
             jobs[job_id]["stage"] = "downloading"
-            jobs[job_id]["logs"].append(f"Downloading YouTube video ({req.quality}p)...")
+            jobs[job_id]["logs"].append(f"Downloading {'Kick' if platform == 'kick' else 'YouTube'} video ({req.quality}p)...")
 
             file_path = download_youtube_video(
                 url,
@@ -2739,7 +2766,7 @@ def _worker_process(job_id: str, req: ProcessRequest):
                 saved_proj = _save_project_to_vault(
                     workspace_name=ws_name,
                     action=action,
-                    platform="youtube",
+                    platform="kick" if platform == "kick" else "youtube",
                     source_title=filename,
                     source_url=url,
                     files_to_save=[{
@@ -2861,7 +2888,7 @@ def _worker_process(job_id: str, req: ProcessRequest):
                 jobs[job_id]["stage"] = "done"
                 jobs[job_id]["progress"] = 100.0
 
-        elif action in ("type_yt_mp3", "type_ig_mp3", "type_tt_mp3", "mp3"):
+        elif action in ("type_yt_mp3", "type_ig_mp3", "type_tt_mp3", "type_kick_mp3", "mp3"):
             if jobs.get(job_id, {}).get("cancelled"):
                 return
             jobs[job_id]["stage"] = "downloading"
