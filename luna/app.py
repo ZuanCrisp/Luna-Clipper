@@ -2421,6 +2421,8 @@ def _worker_process(job_id: str, req: ProcessRequest):
                     return
                 if stage == "workflow_full":
                     jobs[job_id]["use_partial_flow"] = False
+                    if jobs[job_id].get("stage") in ("queued", "downloading"):
+                        jobs[job_id]["stage_detail"] = "Downloading source video..."
                     return
                 jobs[job_id]["stage"] = stage
                 jobs[job_id]["updated_at"] = time.time()
@@ -2480,18 +2482,30 @@ def _worker_process(job_id: str, req: ProcessRequest):
                     jobs[job_id]["download_speed"] = ""
                     jobs[job_id]["download_eta"] = ""
                     jobs[job_id]["stage_detail"] = "Downloading audio for transcription..."
+                elif stage == "preparing_audio":
+                    _set_progress(38.0)
+                    jobs[job_id]["step_progress"] = 0.0
+                    jobs[job_id]["download_speed"] = ""
+                    jobs[job_id]["download_eta"] = ""
+                    jobs[job_id]["stage_detail"] = "Preparing audio track with FFmpeg..."
                 elif stage == "downloading_audio_signals":
                     _set_progress(52.0)
                     jobs[job_id]["step_progress"] = 0.0
                     jobs[job_id]["download_speed"] = ""
                     jobs[job_id]["download_eta"] = ""
                     jobs[job_id]["stage_detail"] = "Downloading audio for energy analysis..."
-                elif stage in ("transcribing", "uploading"):
-                    _set_progress(35.0)
+                elif stage == "uploading":
+                    _set_progress(39.0)
                     jobs[job_id]["step_progress"] = 0.0
                     jobs[job_id]["download_speed"] = ""
                     jobs[job_id]["download_eta"] = ""
-                    jobs[job_id]["stage_detail"] = "Extracting and transcribing audio..."
+                    jobs[job_id]["stage_detail"] = "Uploading audio for transcription..."
+                elif stage == "transcribing":
+                    _set_progress(40.0)
+                    jobs[job_id]["step_progress"] = 0.0
+                    jobs[job_id]["download_speed"] = ""
+                    jobs[job_id]["download_eta"] = ""
+                    jobs[job_id]["stage_detail"] = "Transcribing audio..."
                 elif stage == "reading_stream_signals":
                     _set_progress(65.0)
                     jobs[job_id]["download_speed"] = ""
