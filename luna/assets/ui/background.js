@@ -752,7 +752,7 @@ const GUIDE_WORKFLOWS = {
             detail: 'Finished clips and synced subtitle sidecars are indexed into a dedicated workspace under 01-AI-Clips.',
             points: [
               '<strong>Folder Structure:</strong> Saves clean MP4 clips, transcript sidecars, and meta.json into 01-AI-Clips\\{Workspace}.',
-              '<strong>AI Clipper Studio:</strong> Apply 6 subtitle styles, verify with Check Frame, translate captions, mix background music, or run Multi-Ratio batch export.',
+              '<strong>AI Clipper Studio:</strong> Apply 4 subtitle styles, verify with Check Frame, translate captions, mix background music, or run Multi-Ratio batch export.',
             ],
           },
         ],
