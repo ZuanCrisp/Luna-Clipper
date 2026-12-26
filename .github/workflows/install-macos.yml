@@ -1,0 +1,59 @@
+name: Install (macOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "install.sh"
+      - "start.sh"
+      - "requirements.txt"
+      - ".python-version"
+  pull_request:
+    paths:
+      - "install.sh"
+      - "start.sh"
+      - "requirements.txt"
+      - ".python-version"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install-macos:
+    runs-on: macos-latest
+    env:
+      LUNA_NO_START: "1"
+      LUNA_DIR: ${{ github.workspace }}/Luna
+      LUNA_REPO_URL: http://127.0.0.1:8765
+      LUNA_REF: ci
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: src
+      - name: Serve the source archive
+        shell: bash
+        run: |
+          mkdir -p srv/archive
+          git -C src archive --prefix=luna-ci/ -o ../srv/archive/ci.tar.gz HEAD
+          python -m http.server 8765 -d srv > /dev/null 2>&1 &
+          sleep 2
+      - name: Install on macOS, without git
+        run: |
+          mkdir "$RUNNER_TEMP/nogit"
+          for f in /usr/bin/* /bin/*; do [ "$(basename "$f")" = git ] || ln -sf "$f" "$RUNNER_TEMP/nogit/"; done
+          cd "$RUNNER_TEMP"
+          env PATH="$RUNNER_TEMP/nogit" sh -c '! command -v git && sh' < "$GITHUB_WORKSPACE/src/install.sh"
+      - name: Start and check the server
+        shell: bash
+        working-directory: Luna
+        run: |
+          .venv/bin/python -m uvicorn luna.app:app --host 127.0.0.1 --port 8000 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8000/ && break; sleep 2; done
+          curl -fsS -X POST http://127.0.0.1:8000/api/settings/check-system | tee status.json
+          grep -q '"ffmpeg":true' status.json
+          grep -q '"js_runtime":true' status.json

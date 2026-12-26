@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -13,6 +14,62 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_heavy: ${{ steps.filter.outputs.run_heavy }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: filter
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "run_heavy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+              CHANGED=$(git diff --name-only "$BASE_SHA" HEAD || true)
+            else
+              CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" || true)
+            fi
+          else
+            BEFORE="${{ github.event.before }}"
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              echo "run_heavy=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            CHANGED=$(git diff --name-only "$BEFORE" "${{ github.sha }}" || true)
+          fi
+
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          if [ -z "$CHANGED" ]; then
+            echo "run_heavy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          RUN_HEAVY="false"
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              *.md|LICENSE|*/LICENSE|luna/__version__.py|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE.md)
+                ;;
+              *)
+                RUN_HEAVY="true"
+                break
+                ;;
+            esac
+          done <<< "$CHANGED"
+
+          echo "run_heavy=$RUN_HEAVY" >> "$GITHUB_OUTPUT"
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -27,6 +84,8 @@ jobs:
       - run: python -m unittest discover -v
 
   browser:
+    needs: changes
+    if: needs.changes.outputs.run_heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -36,17 +95,24 @@ jobs:
           python-version-file: .python-version
           cache: pip
       - run: pip install -r requirements-browser.txt
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('requirements-browser.txt') }}
       - run: python -m playwright install --with-deps chromium
       - run: python -m unittest discover -s tests_browser -t . -p 'browser_*.py' -v
 
   install:
+    needs: changes
+    if: needs.changes.outputs.run_heavy == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     # The one-line install a new user runs: no checkout, no git, the script read from a pipe.
-    # The repo is private, so the source archive of this commit is served locally in place of GitHub's.
+    # The source archive of this commit is served locally in place of GitHub's.
     env:
       LUNA_NO_START: "1"
       LUNA_DIR: ${{ github.workspace }}/Luna
@@ -64,7 +130,7 @@ jobs:
           git -C src archive --prefix=luna-ci/ -o ../srv/archive/ci.zip HEAD
           python -m http.server 8765 -d srv > /dev/null 2>&1 &
           sleep 2
-      - name: Install on macOS or Linux, without git
+      - name: Install on Linux, without git
         if: runner.os != 'Windows'
         run: |
           mkdir "$RUNNER_TEMP/nogit"
@@ -96,6 +162,8 @@ jobs:
           grep -q '"js_runtime":true' status.json
 
   docker:
+    needs: changes
+    if: needs.changes.outputs.run_heavy == 'true'
     runs-on: ubuntu-latest
     env:
       DEV: -f compose.yaml -f compose.dev.yaml
