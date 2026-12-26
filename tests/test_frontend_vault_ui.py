@@ -699,10 +699,13 @@ class TestFrontendVaultUI(unittest.TestCase):
             readme_text = fh.read()
         with open(os.path.join(root, "ROADMAP.md"), encoding="utf-8") as fh:
             roadmap_text = fh.read()
+        with open(os.path.join(root, "luna", "assets", "ui", "background.js"), encoding="utf-8") as fh:
+            background_js_text = fh.read()
         docs = {
             "README.md": readme_text,
             "ROADMAP.md": roadmap_text,
             "index.html": self.client.get("/").text,
+            "background.js": background_js_text,
         }
         for name, text in docs.items():
             with self.subTest(doc=name):
