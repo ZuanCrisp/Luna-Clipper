@@ -1,0 +1,6 @@
+Original tag name: v3.3.3
+Original tag object: 91587a58b9e9842ed44da0e489ef4ea0919e29e0
+Original target commit: 91587a58b9e9842ed44da0e489ef4ea0919e29e0
+Original object type: commit
+
+Lightweight tag; the original target commit is recorded above.
