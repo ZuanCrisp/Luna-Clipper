@@ -14,6 +14,8 @@ import concurrent.futures
 import glob
 import json
 import os
+import queue
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -30,6 +32,7 @@ KICK_CHAT_URL = "https://kick.com/api/v2/channels/{channel_id}/messages"
 KICK_MAX_REQUESTS = 1500
 KICK_MIN_STEP_S = 5.0
 KICK_WORKERS = 6
+KICK_REQUEST_TIMEOUT_S = 15.0
 # Longest a job waits for the chat replay once its transcript is ready. YouTube serves about an
 # hour of chat in 90 seconds, so cap the wait at 3 minutes to avoid stalling long VODs.
 CHAT_WAIT_S = 180.0
@@ -89,7 +92,7 @@ def _kick_session():
         from curl_cffi import requests as cf_requests  # type: ignore
 
         # Kick sits behind Cloudflare, which rejects plain Python TLS fingerprints.
-        return cf_requests.Session(impersonate="chrome", proxies=proxies, timeout=15)
+        return cf_requests.Session(impersonate="chrome", proxies=proxies, timeout=KICK_REQUEST_TIMEOUT_S)
     except Exception:
         import requests
 
@@ -114,42 +117,62 @@ def fetch_kick_chat(
         return []
     step = max(KICK_MIN_STEP_S, float(duration) / KICK_MAX_REQUESTS)
     offsets = [i * step for i in range(int(duration // step) + 1)]
-    sess = session
-    if sess is None:
-        sess = _kick_session()
     url = KICK_CHAT_URL.format(channel_id=channel_id)
     started = time.monotonic()
     failures = {"count": 0, "ok": 0}
     lock = threading.Lock()
-
-    def _one(offset: float) -> Optional[Dict]:
-        if cancel_check and cancel_check():
-            return None
-        if time.monotonic() - started > time_budget_s:
-            return None
-        with lock:
-            # A blocked network or a changed API fails every call; stop early instead of 1500 times.
-            if failures["ok"] == 0 and failures["count"] >= 6:
-                return None
-        stamp = datetime.fromtimestamp(vod_start_ts + offset, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-        try:
-            resp = sess.get(url, params={"start_time": stamp})
-            if getattr(resp, "status_code", 0) != 200:
-                raise RuntimeError(f"HTTP {getattr(resp, 'status_code', '?')}")
-            payload = resp.json()
-            with lock:
-                failures["ok"] += 1
-            return payload
-        except Exception:
-            with lock:
-                failures["count"] += 1
-            return None
-
+    offset_queue: "queue.Queue[float]" = queue.Queue()
+    for offset in offsets:
+        offset_queue.put(offset)
     pages: List[Dict] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=KICK_WORKERS) as pool:
-        for page in pool.map(_one, offsets):
-            if page:
-                pages.append(page)
+
+    def _worker() -> None:
+        local_sess = None
+        try:
+            while True:
+                try:
+                    offset = offset_queue.get_nowait()
+                except queue.Empty:
+                    return
+                if cancel_check and cancel_check():
+                    return
+                if time.monotonic() - started > time_budget_s:
+                    return
+                with lock:
+                    # A blocked network or a changed API fails every call; stop early instead of 1500 times.
+                    if failures["ok"] == 0 and failures["count"] >= 6:
+                        return
+                stamp = datetime.fromtimestamp(vod_start_ts + offset, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+                try:
+                    if session is not None:
+                        sess = session
+                    else:
+                        if local_sess is None:
+                            local_sess = _kick_session()
+                        sess = local_sess
+                    resp = sess.get(url, params={"start_time": stamp}, timeout=KICK_REQUEST_TIMEOUT_S)
+                    if getattr(resp, "status_code", 0) != 200:
+                        raise RuntimeError(f"HTTP {getattr(resp, 'status_code', '?')}")
+                    payload = resp.json()
+                    with lock:
+                        failures["ok"] += 1
+                        if payload:
+                            pages.append(payload)
+                except Exception:
+                    with lock:
+                        failures["count"] += 1
+        finally:
+            if local_sess is not None:
+                try:
+                    local_sess.close()
+                except Exception:
+                    pass
+
+    workers = min(KICK_WORKERS, len(offsets))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_worker) for _ in range(workers)]
+        for fut in futures:
+            fut.result()
     if not pages:
         print(f"[chat/kick] no chat history ({failures['count']} failed requests)", flush=True)
         return []
@@ -170,14 +193,25 @@ def _load_chat_cache(path: str) -> Optional[List[ChatMessage]]:
 
 
 def _save_chat_cache(path: str, messages: List[ChatMessage]) -> None:
+    if not path:
+        return
+    tmp: Optional[str] = None
     try:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
+        parent = os.path.dirname(path) or "."
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=f"{os.path.basename(path)}.", suffix=".tmp", dir=parent)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump([vars(m) for m in messages], fh, ensure_ascii=False)
         os.replace(tmp, path)
-    except OSError as exc:
+        tmp = None
+    except (OSError, TypeError, ValueError) as exc:
         print(f"[chat/kick] could not cache chat replay: {exc}", flush=True)
+    finally:
+        if tmp:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 class _CombinedStopEvent:

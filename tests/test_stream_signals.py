@@ -2,6 +2,7 @@
 
 No network: chat pages, yt-dlp and OCR results are all faked.
 """
+import io
 import json
 import os
 import tempfile
@@ -110,6 +111,56 @@ class TestChatParsing(unittest.TestCase):
         dead.get.return_value = bad
         self.assertEqual(chat_replay.fetch_kick_chat("668", 1_700_000_000.0, 7200.0, session=dead), [])
         self.assertLess(dead.get.call_count, 60)
+        sess.close.assert_not_called()
+        dead.close.assert_not_called()
+
+    def test_kick_fetch_passes_timeout_isolates_sessions_per_thread_and_closes_them(self):
+        created = []
+        used_threads = {}
+        closed_threads = {}
+        seen_timeouts = []
+        state_lock = threading.Lock()
+
+        def make_session():
+            sess = MagicMock()
+            sess_id = id(sess)
+            with state_lock:
+                created.append(sess)
+                used_threads[sess_id] = set()
+                closed_threads[sess_id] = []
+
+            def fake_get(url, params=None, timeout=None):
+                time.sleep(0.01)
+                with state_lock:
+                    used_threads[sess_id].add(threading.get_ident())
+                    seen_timeouts.append(timeout)
+                resp = MagicMock()
+                resp.status_code = 200
+                resp.json.return_value = {"data": {"messages": [
+                    {"id": params["start_time"], "created_at": "2023-11-14T22:13:30Z", "content": "hi", "sender": {"username": "x"}},
+                ]}}
+                return resp
+
+            def fake_close():
+                with state_lock:
+                    closed_threads[sess_id].append(threading.get_ident())
+
+            sess.get.side_effect = fake_get
+            sess.close.side_effect = fake_close
+            return sess
+
+        with patch.object(chat_replay, "_kick_session", side_effect=make_session):
+            msgs = chat_replay.fetch_kick_chat("668", 1_700_000_000.0, 90.0)
+
+        self.assertGreaterEqual(len(msgs), 10)
+        self.assertTrue(created)
+        self.assertLessEqual(len(created), chat_replay.KICK_WORKERS)
+        self.assertTrue(seen_timeouts)
+        self.assertTrue(all(t == chat_replay.KICK_REQUEST_TIMEOUT_S for t in seen_timeouts))
+        for sess in created:
+            self.assertEqual(len(used_threads[id(sess)]), 1)
+            sess.close.assert_called_once()
+            self.assertEqual(set(closed_threads[id(sess)]), used_threads[id(sess)])
 
     def test_youtube_live_chat_fetch_reads_the_file_yt_dlp_writes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -184,6 +235,50 @@ class TestSignalDetection(unittest.TestCase):
     def test_ocr_is_skipped_quietly_without_a_video(self):
         self.assertEqual(signals.ocr_overlay_events(None, 100.0), [])
 
+    def test_ocr_overlay_events_closes_stdout_after_reading_frames(self):
+        frame_bytes = signals._OCR_FRAME_W * signals._OCR_FRAME_H * 3
+        pipe = io.BytesIO(b"\x00" * frame_bytes)
+        proc = MagicMock()
+        proc.stdout = pipe
+        proc.poll.return_value = None
+
+        fake_engine = MagicMock(return_value=(
+            [[None, "Budi baru saja memberikan Rp50.000"], [None, "MEDIASHARE via Saweria"], [None, "bang reaksi video ini dong"]],
+            0.01,
+        ))
+        with tempfile.TemporaryDirectory() as tmp:
+            video_path = os.path.join(tmp, "stream.mp4")
+            with open(video_path, "wb") as fh:
+                fh.write(b"x")
+            with patch.object(signals, "_load_ocr_engine", return_value=fake_engine), \
+                    patch.object(signals.subprocess, "Popen", return_value=proc):
+                events = signals.ocr_overlay_events(video_path, 10.0, step_s=3.0)
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].kind, "mediashare")
+        self.assertTrue(pipe.closed)
+        proc.kill.assert_called_once()
+        proc.wait.assert_called_once()
+
+    def test_ocr_overlay_events_closes_stdout_on_cancel_and_skips_kill_when_exited(self):
+        pipe = MagicMock()
+        proc = MagicMock()
+        proc.stdout = pipe
+        proc.poll.return_value = 0
+
+        with tempfile.TemporaryDirectory() as tmp:
+            video_path = os.path.join(tmp, "stream.mp4")
+            with open(video_path, "wb") as fh:
+                fh.write(b"x")
+            with patch.object(signals, "_load_ocr_engine", return_value=MagicMock()), \
+                    patch.object(signals.subprocess, "Popen", return_value=proc):
+                events = signals.ocr_overlay_events(video_path, 10.0, cancel_check=lambda: True)
+
+        self.assertEqual(events, [])
+        pipe.close.assert_called_once()
+        proc.kill.assert_not_called()
+        proc.wait.assert_called_once()
+
     def test_events_from_several_sources_merge_into_one(self):
         sig = StreamSignals(duration=200.0, events=signals._merge_events([
             StreamEvent(start=50.0, end=80.0, kind="mediashare", source="ocr", who="Budi", text="lihat ini"),
@@ -257,6 +352,19 @@ class TestKickChatCache(unittest.TestCase):
             with patch.object(chat_replay, "fetch_kick_chat") as second:
                 self.assertEqual(chat_replay.ChatFetch(KICK_URL, info, True, tmp).result(), msgs)
             second.assert_not_called()
+
+    def test_save_chat_cache_cleans_up_temp_file_on_replace_error(self):
+        msgs = [ChatMessage(t=1.0, text="LUL", author="a")]
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "chat_abc.kick_chat.json")
+            with patch.object(chat_replay.os, "replace", side_effect=OSError("disk full")):
+                chat_replay._save_chat_cache(target, msgs)
+            self.assertFalse(os.path.exists(target))
+            self.assertEqual(os.listdir(tmp), [])
+
+            chat_replay._save_chat_cache(target, msgs)
+            self.assertEqual(chat_replay._load_chat_cache(target), msgs)
+            self.assertEqual(os.listdir(tmp), ["chat_abc.kick_chat.json"])
 
     def test_waiting_for_chat_stops_on_timeout_and_cancel(self):
         release, cancel = threading.Event(), threading.Event()

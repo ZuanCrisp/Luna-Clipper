@@ -649,8 +649,14 @@ def ocr_overlay_events(
                 ev.end = t + step
                 events.append(ev)
     finally:
+        if proc.stdout is not None:
+            try:
+                proc.stdout.close()
+            except Exception:
+                pass
         try:
-            proc.kill()
+            if proc.poll() is None:
+                proc.kill()
         except Exception:
             pass
         try:
