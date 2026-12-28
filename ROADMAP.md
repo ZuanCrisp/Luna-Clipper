@@ -4,15 +4,11 @@ Release status, planned work, and full release history for Luna. See [README.md]
 
 ## Current release
 
-Latest version: [v3.3.4](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.4) (local media downloader, Full Video Studio, and AI Short Clips workspace). See the [release notes](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.4) for changes.
+Latest version: [v3.3.5](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.5) (local media downloader, Full Video Studio, and AI Short Clips workspace). See the [release notes](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.5) for changes.
 
 ## Planned
 
 Items below are listed by priority rather than tied to fixed version numbers, so maintenance and community fixes can ship at any time.
-
-### Near term
-
-- **Long-VOD audio scoring and boundary polish.** Add ranged audio scoring on shortlisted candidates for streams over 2 hours and refine clip start and end boundaries, verified against the `eval/` recall suite.
 
 ### Later
 
@@ -22,10 +18,11 @@ Items below are listed by priority rather than tied to fixed version numbers, so
 
 ## Release history
 
-All 20 releases, newest first, linked to their [GitHub release notes](https://github.com/miqdadbadjuber/luna/releases).
+All 21 releases, newest first, linked to their [GitHub release notes](https://github.com/miqdadbadjuber/luna/releases).
 
 | Version | Summary |
 |---------|---------|
+| [v3.3.5](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.5) | Ranged audio scoring on shortlisted candidates for streams over 2 hours in local zero-API mode (`LUNA_RANGED_AUDIO`), word-level clip boundary snapping, neighbor-clamped local segments, and word-safe silence snapping. |
 | [v3.3.4](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.4) | Preserve clips when concurrent jobs share a workspace name (#85), add Kick chat timeouts, worker-owned sessions, atomic cache cleanup, and OCR pipe close (#86), and reject non-finite manual trim timestamps (#88, fixes #87). |
 | [v3.3.3](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.3) | Saved Studio presets across AI Clipper Studio and Full Video Studio stored in local `studio_presets.json` with Replace/Delete confirmation, Undo support, and storage migration (#82, closes #75). |
 | [v3.3.2](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.2) | Align remaining subtitle style count in `background.js` (#84), add change-aware CI gating with Playwright caching, and isolate macOS installer checks into a dedicated path-scoped workflow. |
