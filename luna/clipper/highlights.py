@@ -27,14 +27,19 @@ from .config import (
     llm_provider,
     local_output_dir,
     normalize_clip_language,
+    ranged_audio_enabled,
 )
+from .downloader import resolve_audio_stream_source
 from .llm import GeminiFallbackExhaustedError, call_llm, get_last_llm_meta
 from .local_scorer import (
+    LONG_VOD_AUDIO_THRESHOLD_S,
     _collect_reaction_events,
     _extract_focus_terms,
     build_signal_anchor_candidates,
     compute_audio_signals,
     compute_heatmap_prominence,
+    compute_ranged_audio_signals,
+    rerank_shortlist_with_ranged_audio,
     score_segments_locally,
 )
 from .signals import SIGNAL_PROMPT_RULE, StreamSignals
@@ -42,6 +47,7 @@ from .text_boundaries import (
     detect_content_type,
     refine_clip_segment_bounds,
     segment_topics_texttiling,
+    snap_highlights_to_words,
 )
 
 LLMFn = Callable[[str], str]
@@ -1465,6 +1471,7 @@ def get_highlights(
     stage1_cache_dir: Optional[str] = None,
     failed_window_retry_delay_s: Optional[float] = None,
     signals: Optional[StreamSignals] = None,
+    ranged_audio_url: Optional[str] = None,
 ) -> Dict:
     """Return {"highlights": [...]} sorted by score, using LLM or Zero-API local scoring."""
     if signals is not None and not signals.has_any():
@@ -1545,24 +1552,97 @@ def get_highlights(
             f"target={local_min_s:.0f}-{local_max_s:.0f}s, topics={len(topic_bounds)})",
             flush=True,
         )
-        local_picks = score_segments_locally(
-            segments,
-            duration=duration,
-            num_clips=num_clips,
-            min_clip_s=local_min_s,
-            max_clip_s=local_max_s,
-            heatmap=heatmap,
-            media_path=media_path,
-            focus_prompt=focus_prompt,
-            compile_mode=compile_mode,
-            clip_language=lang_code,
-            reactions=transcript.get("reactions"),
-            chapters=chapters,
-            audio_signals=audio_signals,
-            trace=trace,
-            signals=signals,
+        want_ranged = (
+            not compile_mode
+            and not has_audio_sig
+            and duration > LONG_VOD_AUDIO_THRESHOLD_S
+            and ranged_audio_enabled()
+            and bool((media_path and os.path.isfile(media_path)) or ranged_audio_url)
         )
+        if want_ranged:
+            shortlist_k = min(30, max(24, int(num_clips) * 2))
+            shortlist = score_segments_locally(
+                segments,
+                duration=duration,
+                num_clips=shortlist_k,
+                min_clip_s=local_min_s,
+                max_clip_s=local_max_s,
+                heatmap=heatmap,
+                media_path=media_path,
+                focus_prompt=focus_prompt,
+                compile_mode=compile_mode,
+                clip_language=lang_code,
+                reactions=transcript.get("reactions"),
+                chapters=chapters,
+                audio_signals=audio_signals,
+                trace=trace,
+                signals=signals,
+            )
+            ranged_src: Optional[Tuple[str, Dict[str, str], bool]] = None
+            if media_path and os.path.isfile(media_path):
+                ranged_src = (media_path, {}, False)
+            elif ranged_audio_url:
+                resolved = resolve_audio_stream_source(ranged_audio_url, low_bitrate=True)
+                if resolved:
+                    is_src_remote = str(resolved[0]).strip().lower().startswith(("http://", "https://"))
+                    ranged_src = (resolved[0], resolved[1], is_src_remote)
+            ranged_bundle = None
+            if ranged_src and shortlist:
+                ranged_bundle = compute_ranged_audio_signals(
+                    ranged_src[0],
+                    [(h["start_time"], h["end_time"]) for h in shortlist],
+                    duration,
+                    http_headers=ranged_src[1],
+                    is_remote=ranged_src[2],
+                    cancel_event=cancel_event,
+                )
+            if ranged_bundle is not None:
+                local_picks = rerank_shortlist_with_ranged_audio(
+                    shortlist,
+                    ranged_bundle,
+                    num_clips=num_clips,
+                )
+                if trace is not None:
+                    trace["audio_signal"] = "ranged"
+            else:
+                local_picks = shortlist[:num_clips]
+        else:
+            local_picks = score_segments_locally(
+                segments,
+                duration=duration,
+                num_clips=num_clips,
+                min_clip_s=local_min_s,
+                max_clip_s=local_max_s,
+                heatmap=heatmap,
+                media_path=media_path,
+                focus_prompt=focus_prompt,
+                compile_mode=compile_mode,
+                clip_language=lang_code,
+                reactions=transcript.get("reactions"),
+                chapters=chapters,
+                audio_signals=audio_signals,
+                trace=trace,
+                signals=signals,
+            )
+        if transcript.get("words") and local_picks:
+            local_picks = snap_highlights_to_words(
+                local_picks,
+                transcript["words"],
+                duration=duration,
+                lead_in=0.12,
+                tail_out=0.25,
+                min_clip_s=local_min_s if not compile_mode else 0.0,
+                max_clip_s=min(98.0, local_max_s + SOFT_GRACE_SECONDS + 1.0) if not compile_mode else 0.0,
+            )
         if trace is not None:
+            trace["chosen"] = [
+                (
+                    round(float(h["start_time"]), 3),
+                    round(float(h["end_time"]), 3),
+                    round(float(h.get("_rank_score", 0.0)), 6),
+                )
+                for h in local_picks
+            ]
             trace["coverage_pct"] = 100.0
         return {
             "highlights": local_picks,
@@ -2001,6 +2081,17 @@ def get_highlights(
 
     if signals is not None and highlights:
         highlights = _anchor_to_stream_events(highlights, segments, signals, soft_max_s=eff_soft_max_s)
+
+    if transcript.get("words") and highlights:
+        highlights = snap_highlights_to_words(
+            highlights,
+            transcript["words"],
+            duration=duration,
+            lead_in=LEAD_IN,
+            tail_out=TAIL_OUT,
+            min_clip_s=eff_min_s if not compile_mode else 0.0,
+            max_clip_s=eff_soft_max_s + 1.0 if not compile_mode else 0.0,
+        )
 
     clean_highlights = _strip_internal_fields(highlights)
     if trace is not None:

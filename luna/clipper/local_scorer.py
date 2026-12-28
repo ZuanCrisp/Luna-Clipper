@@ -13,13 +13,16 @@ Runs offline without any LLM API key by scoring transcript windows across indepe
   5. Timeline zone stratification, strict zero-overlap spacing, and lexical diversity to prevent repetition.
 """
 import bisect
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import math
 import os
 import re
 import subprocess
+import threading
 import time
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
+from .downloader import _section_ffmpeg_input_args, merge_clip_ranges
 from .text_boundaries import (
     detect_content_type,
     ends_sentence,
@@ -152,6 +155,17 @@ _REACTION_WEIGHTS: Dict[str, float] = {
     "cheer": 1.00,
     "gasp": 0.95,
 }
+
+LONG_VOD_AUDIO_THRESHOLD_S = 7200.0
+RANGED_AUDIO_MIN_DURATION_S = LONG_VOD_AUDIO_THRESHOLD_S
+RANGED_AUDIO_SHORTLIST_MIN = 20
+RANGED_AUDIO_SHORTLIST_MAX = 32
+RANGED_AUDIO_PADDING_S = 18.0
+RANGED_AUDIO_MAX_SLICE_S = 90.0
+RANGED_AUDIO_WORKERS = 3
+RANGED_AUDIO_SLICE_TIMEOUT_S = 25.0
+RANGED_AUDIO_TOTAL_BUDGET_S = 60.0
+RANGED_AUDIO_BLEND_ALPHA = 0.20
 
 _FOCUS_STOPWORDS = frozenset({
     "yang", "dan", "atau", "dari", "untuk", "dengan", "pada", "dalam", "ada", "ini", "itu",
@@ -298,6 +312,324 @@ def _compute_audio_timeline(media_path: Optional[str], duration: float) -> Tuple
     """Backwards-compatible wrapper returning (loudness_jump, excite_2_4k_score)."""
     jump, excite, _ = compute_audio_signals(media_path, duration)
     return jump, excite
+
+
+def _chunk_audio_ranges(
+    spans: Sequence[Tuple[float, float]],
+    duration: float,
+    *,
+    padding: float = RANGED_AUDIO_PADDING_S,
+    merge_gap: float = 8.0,
+    max_slice_s: float = RANGED_AUDIO_MAX_SLICE_S,
+) -> List[Tuple[float, float]]:
+    """Pad, merge, and split candidate spans into bounded slices <= max_slice_s."""
+    raw_spans = [(float(s), float(e)) for s, e in spans if float(e) > float(s)]
+    if not raw_spans:
+        return []
+    merged = merge_clip_ranges(raw_spans, duration=duration, padding=padding, merge_gap=merge_gap)
+    cap = max(15.0, float(max_slice_s))
+    bounded: List[Tuple[float, float]] = []
+    for ss, ee in merged:
+        cur = ss
+        while cur < ee - 0.5:
+            nxt = min(ee, cur + cap)
+            if ee - nxt < 15.0:
+                nxt = ee
+            bounded.append((round(cur, 2), round(nxt, 2)))
+            cur = nxt
+    return bounded
+
+
+def compute_ranged_audio_signals(
+    media_source: str,
+    spans: Sequence[Tuple[float, float]],
+    duration: float,
+    *,
+    http_headers: Optional[Dict[str, str]] = None,
+    is_remote: bool = False,
+    cancel_event: Optional[threading.Event] = None,
+    max_workers: int = RANGED_AUDIO_WORKERS,
+    slice_timeout: float = RANGED_AUDIO_SLICE_TIMEOUT_S,
+    total_budget_s: float = RANGED_AUDIO_TOTAL_BUDGET_S,
+) -> Optional[Tuple[List[float], List[float], List[float], List[bool]]]:
+    """Decode bounded audio slices around shortlisted candidates and compute normalized acoustic timelines."""
+    if not media_source or not spans or duration <= 0.0:
+        return None
+    if not is_remote and not os.path.isfile(media_source):
+        return None
+    if cancel_event is not None and cancel_event.is_set():
+        raise RuntimeError("CANCELLED_BY_USER")
+    bounded = _chunk_audio_ranges(spans, duration)
+    if not bounded:
+        return None
+
+    try:
+        import numpy as np  # type: ignore
+    except Exception:
+        return None
+
+    t0 = time.monotonic()
+
+    sr = 8000
+    freqs = np.fft.rfftfreq(sr, d=1.0 / sr)
+    band_mask = (freqs >= 2000.0) & (freqs <= 4000.0)
+    has_band = bool(np.any(band_mask))
+    in_args = _section_ffmpeg_input_args() if is_remote else []
+    header_str = "".join(f"{k}: {v}\r\n" for k, v in (http_headers or {}).items()) if is_remote else ""
+    deadline = time.monotonic() + max(5.0, float(total_budget_s))
+    proc_lock = threading.Lock()
+    active_procs: Set[subprocess.Popen] = set()
+
+    def _kill_active_procs() -> None:
+        with proc_lock:
+            procs = list(active_procs)
+        for p in procs:
+            try:
+                if p.poll() is None:
+                    p.kill()
+            except Exception:
+                pass
+
+    def _fetch_slice(span: Tuple[float, float]) -> Tuple[int, List[float], List[float]]:
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("CANCELLED_BY_USER")
+        if time.monotonic() > deadline:
+            return int(math.floor(span[0])), [], []
+        ss, ee = span
+        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *in_args]
+        if header_str:
+            cmd.extend(["-headers", header_str])
+        cmd.extend([
+            "-ss", f"{ss:.2f}",
+            "-t", f"{max(1.0, ee - ss):.2f}",
+            "-i", media_source,
+            "-vn", "-ac", "1", "-ar", str(sr),
+            "-f", "f32le", "pipe:1",
+        ])
+        proc = None
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            with proc_lock:
+                active_procs.add(proc)
+            if cancel_event is not None and cancel_event.is_set():
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                raise RuntimeError("CANCELLED_BY_USER")
+            if proc.stdout is None:
+                return int(math.floor(ss)), [], []
+            raw, _ = proc.communicate(timeout=max(2.0, float(slice_timeout)))
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("CANCELLED_BY_USER")
+            if proc.returncode != 0:
+                return int(math.floor(ss)), [], []
+        except RuntimeError:
+            if proc is not None:
+                try:
+                    if proc.poll() is None:
+                        proc.kill()
+                    proc.wait(timeout=2)
+                except Exception:
+                    pass
+            raise
+        except subprocess.TimeoutExpired:
+            if proc is not None:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                except Exception:
+                    pass
+            return int(math.floor(ss)), [], []
+        except Exception:
+            if proc is not None:
+                try:
+                    if proc.poll() is None:
+                        proc.kill()
+                    proc.wait(timeout=2)
+                except Exception:
+                    pass
+            return int(math.floor(ss)), [], []
+        finally:
+            if proc is not None:
+                with proc_lock:
+                    active_procs.discard(proc)
+                if proc.stdout is not None:
+                    try:
+                        proc.stdout.close()
+                    except Exception:
+                        pass
+
+        n_s = len(raw or b"") // (sr * 4)
+        if n_s < 1:
+            return int(math.floor(ss)), [], []
+        pcm = np.frombuffer(raw[: n_s * sr * 4], dtype=np.float32).reshape(n_s, sr)
+        rv = np.sqrt(np.mean(pcm * pcm, axis=1) + 1e-9).astype(np.float32)
+        if has_band:
+            bv = np.mean(np.abs(np.fft.rfft(pcm, axis=1))[:, band_mask], axis=1).astype(np.float32)
+        else:
+            bv = np.zeros(n_s, dtype=np.float32)
+        return int(math.floor(ss)), rv.tolist(), bv.tolist()
+
+    workers = min(max(1, int(max_workers) if is_remote else min(2, int(max_workers))), len(bounded))
+    slices: List[Tuple[int, List[float], List[float]]] = []
+    if workers <= 1:
+        for sp in bounded:
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("CANCELLED_BY_USER")
+            if time.monotonic() > deadline:
+                break
+            slices.append(_fetch_slice(sp))
+    else:
+        executor = ThreadPoolExecutor(max_workers=workers)
+        aborted = False
+        try:
+            futures = [executor.submit(_fetch_slice, sp) for sp in bounded]
+            pending = set(futures)
+            results_map: Dict = {}
+            while pending:
+                if cancel_event is not None and cancel_event.is_set():
+                    aborted = True
+                    _kill_active_procs()
+                    for pending_fut in pending:
+                        pending_fut.cancel()
+                    raise RuntimeError("CANCELLED_BY_USER")
+                done_set, pending = wait(pending, timeout=0.3, return_when=FIRST_COMPLETED)
+                for fut in done_set:
+                    try:
+                        results_map[fut] = fut.result()
+                    except Exception:
+                        aborted = True
+                        _kill_active_procs()
+                        for pending_fut in pending:
+                            pending_fut.cancel()
+                        raise
+            slices = [results_map[fut] for fut in futures if fut in results_map]
+        finally:
+            executor.shutdown(wait=not aborted, cancel_futures=aborted)
+
+    n_secs = max(1, int(math.ceil(max(1.0, float(duration)))))
+    rms_full = np.full(n_secs, np.nan, dtype=np.float32)
+    band_full = np.full(n_secs, np.nan, dtype=np.float32)
+    for s_sec, rv, bv in slices:
+        for off, (r_val, b_val) in enumerate(zip(rv, bv)):
+            idx = s_sec + off
+            if 0 <= idx < n_secs:
+                rms_full[idx] = r_val
+                band_full[idx] = b_val
+
+    valid = ~np.isnan(rms_full)
+    if int(np.sum(valid)) < 10:
+        return None
+
+    med_all = max(float(np.median(rms_full[valid])), 1e-4)
+    band_base = max(float(np.percentile(band_full[valid], 65)), 1e-4)
+
+    jumps = np.zeros(n_secs, dtype=np.float32)
+    excite = np.zeros(n_secs, dtype=np.float32)
+    contrast = np.zeros(n_secs, dtype=np.float32)
+    for i in np.where(valid)[0]:
+        lo = max(0, i - 45)
+        hi = min(n_secs, i + 46)
+        w = rms_full[lo:hi]
+        wv = w[~np.isnan(w)]
+        base = max(float(np.median(wv)) if len(wv) else med_all, med_all * 0.5, 1e-4)
+        jumps[i] = max(0.0, (float(rms_full[i]) - base) / base)
+        excite[i] = float(np.clip((float(band_full[i]) / band_base) - 1.0, 0.0, 3.0) / 3.0)
+        prev = rms_full[max(0, i - 3) : i]
+        pv = prev[~np.isnan(prev)]
+        if len(pv):
+            prev_min = float(np.min(pv))
+            boost = 1.2 if rms_full[i] > med_all * 1.15 else 0.65
+            contrast[i] = max(0.0, (float(rms_full[i]) - prev_min) / med_all) * boost
+
+    j_norm = float(np.percentile(jumps[valid], 95)) or 1.0
+    c_norm = float(np.percentile(contrast[valid], 95)) or 1.0
+    loud = np.clip(jumps / max(j_norm, 0.4), 0.0, 1.0)
+    burst = np.clip(contrast / max(c_norm, 0.5), 0.0, 1.0)
+    ok_slices = sum(1 for _s, rv, _bv in slices if rv)
+    print(
+        f"[local_scorer/ranged_audio] scored {ok_slices}/{len(bounded)} slices "
+        f"({int(np.sum(valid))}/{n_secs}s) in {time.monotonic() - t0:.1f}s",
+        flush=True,
+    )
+    return loud.tolist(), excite.tolist(), burst.tolist(), valid.tolist()
+
+
+def _window_audio_peak_score(series: List[float], s: float, e: float, peak_secs: int = 3) -> float:
+    """Return mean of the top peak_secs seconds inside [s, e] so sharp climaxes are not diluted."""
+    if not series:
+        return 0.0
+    lo = max(0, int(math.floor(s)))
+    hi = min(len(series), max(lo + 1, int(math.ceil(e))))
+    sl = series[lo:hi]
+    if not sl:
+        return 0.0
+    top_k = max(1, min(len(sl), int(peak_secs)))
+    return float(sum(sorted(sl, reverse=True)[:top_k]) / float(top_k))
+
+
+def rerank_shortlist_with_ranged_audio(
+    shortlist: List[Dict],
+    ranged_audio: Tuple[List[float], List[float], List[float], List[bool]],
+    *,
+    num_clips: Optional[int] = None,
+    alpha: float = RANGED_AUDIO_BLEND_ALPHA,
+) -> List[Dict]:
+    """Blend ranged acoustic energy into a pre-audio shortlist without penalizing uncovered slices."""
+    if not shortlist:
+        return []
+    loud, excite, burst, valid = ranged_audio
+    n_valid = len(valid)
+    combos: List[float] = []
+    scored: List[Tuple[Dict, Optional[float], float, Optional[float], bool]] = []
+    for h in shortlist:
+        s = float(h["start_time"])
+        e = float(h["end_time"])
+        lo = max(0, int(math.floor(s)))
+        hi = min(n_valid, max(lo + 1, int(math.ceil(e))))
+        cov = (sum(1 for flag in valid[lo:hi] if flag) / float(hi - lo)) if hi > lo else 0.0
+        if cov >= 0.5:
+            aj, pk_j = _window_audio_score(loud, s, e)
+            ae, _ = _window_audio_score(excite, s, e)
+            ab, pk_b = _window_audio_score(burst, s, e)
+            combo_25 = 0.50 * aj + 0.25 * ae + 0.25 * ab
+            combo_3s = (
+                0.50 * _window_audio_peak_score(loud, s, e)
+                + 0.25 * _window_audio_peak_score(excite, s, e)
+                + 0.25 * _window_audio_peak_score(burst, s, e)
+            )
+            combo = 0.50 * combo_25 + 0.50 * combo_3s
+            combos.append(combo)
+            scored.append((h, combo, max(aj, ae, ab), pk_b if ab > aj else pk_j, True))
+        else:
+            scored.append((h, None, 0.0, h.get("peak_time"), False))
+
+    med_combo = _percentile(combos, 0.50) if combos else 0.0
+    stream_tags = frozenset({"Mediashare", "Donation", "Chat Spike"})
+    eff_alpha = max(0.0, min(1.0, float(alpha)))
+    out: List[Dict] = []
+    for h, combo, peak_a, pk_t, has_cov in scored:
+        eff_aud = combo if (has_cov and combo is not None) else med_combo
+        base_r = float(h.get("_rank_score", 0.0))
+        item = dict(h)
+        item["_rank_score"] = round((1.0 - eff_alpha) * base_r + eff_alpha * eff_aud, 4)
+        if has_cov and peak_a >= 0.45:
+            orig_tags = list(item.get("signal_tags") or [])
+            if "Audio Peak" not in orig_tags:
+                kept_stream = [t for t in orig_tags if t in stream_tags]
+                other_tags = [t for t in orig_tags if t not in stream_tags]
+                item["signal_tags"] = (kept_stream + ["Audio Peak"] + other_tags)[:3]
+            if pk_t is not None and item["start_time"] <= pk_t <= item["end_time"]:
+                item["peak_time"] = round(
+                    max(item["start_time"], min(max(item["start_time"], item["end_time"] - 5.0), pk_t)),
+                    2,
+                )
+        out.append(item)
+    out.sort(key=lambda x: float(x.get("_rank_score", 0.0)), reverse=True)
+    if num_clips is not None:
+        return out[: max(0, int(num_clips))]
+    return out
 
 
 def compute_heatmap_prominence(heatmap: Optional[List[Dict]]) -> List[Dict]:
@@ -943,7 +1275,12 @@ def score_segments_locally(
                 if float(segments[j]["end"]) - s0 >= 4.0 and _is_natural_break(j):
                     break
                 j += 1
-            e0 = min(eff_duration or float(segments[j]["end"]), float(segments[j]["end"]) + 0.25)
+            raw_end = float(segments[j]["end"])
+            e0 = raw_end + 0.25
+            if j + 1 < n and float(segments[j + 1]["start"]) >= raw_end:
+                e0 = min(e0, float(segments[j + 1]["start"]))
+            if eff_duration:
+                e0 = min(eff_duration, e0)
             d = e0 - s0
             if d >= 2.2:
                 heat_v, _ = _heatmap_window_stats(enriched_heatmap, s0, e0)
@@ -1085,7 +1422,15 @@ def score_segments_locally(
             return float(segments[ref_end]["end"]) - float(segments[ref_start]["start"])
         seen_cand_spans.add(key)
         s0 = float(segments[ref_start]["start"])
-        e0 = min(eff_duration or float(segments[ref_end]["end"]), float(segments[ref_end]["end"]) + 0.30)
+        start_t = max(0.0, s0 - 0.12)
+        if ref_start > 0 and float(segments[ref_start - 1]["end"]) <= s0:
+            start_t = max(start_t, float(segments[ref_start - 1]["end"]))
+        raw_end = float(segments[ref_end]["end"])
+        e0 = raw_end + 0.30
+        if ref_end + 1 < n and float(segments[ref_end + 1]["start"]) >= raw_end:
+            e0 = min(e0, float(segments[ref_end + 1]["start"]))
+        if eff_duration:
+            e0 = min(eff_duration, e0)
         span = e0 - s0
         if span < 8.0:
             return span
@@ -1143,7 +1488,7 @@ def score_segments_locally(
         peak_t = round(max(s0, min(max(s0, e0 - 5.0), peak_t)), 2)
 
         raw_candidates.append({
-            "start_time": round(max(0.0, s0 - 0.12), 2),
+            "start_time": round(start_t, 2),
             "end_time": round(e0, 2),
             "peak_time": peak_t,
             "score": None,
@@ -1548,8 +1893,8 @@ def score_segments_locally(
             seg_indices = [
                 si
                 for si in range(n)
-                if float(segments[si]["start"]) >= gap_lo + 0.15
-                and float(segments[si]["end"]) <= gap_hi - 0.35
+                if float(segments[si]["start"]) >= gap_lo
+                and float(segments[si]["end"]) <= gap_hi
             ]
             if not seg_indices:
                 continue
@@ -1680,8 +2025,18 @@ def build_signal_anchor_candidates(
             soft_max_s=soft_max,
             peak_idx=pk_i if s_idx <= pk_i <= e_idx else None,
         )
-        s_t = round(max(0.0, float(segments[rf]["start"]) - 0.15), 2)
-        e_t = round(min(duration or float(segments[rl]["end"]) + 0.35, float(segments[rl]["end"]) + 0.35), 2)
+        raw_s = float(segments[rf]["start"])
+        s_t = max(0.0, raw_s - 0.15)
+        if rf > 0 and float(segments[rf - 1]["end"]) <= raw_s:
+            s_t = max(s_t, float(segments[rf - 1]["end"]))
+        raw_e = float(segments[rl]["end"])
+        e_t = raw_e + 0.35
+        if rl + 1 < n and float(segments[rl + 1]["start"]) >= raw_e:
+            e_t = min(e_t, float(segments[rl + 1]["start"]))
+        if duration:
+            e_t = min(duration, e_t)
+        s_t = round(s_t, 2)
+        e_t = round(e_t, 2)
         if e_t - s_t < eff_min * 0.85:
             continue
         if _overlaps(s_t, e_t, existing_highlights) or _overlaps(s_t, e_t, added):

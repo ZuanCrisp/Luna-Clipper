@@ -26,6 +26,7 @@ from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
 from .config import local_output_dir
 from .subtitles import MAX_INLINE_OVERLAY_SCREENS, overlay_args, overlay_args_script, render_cues, segments_for_clip
+from .text_boundaries import word_safe_pause_window
 
 # Sample face position at 6 fps for smooth, responsive tracking across shots
 FACE_DETECT_SAMPLE_EVERY = 30
@@ -2092,6 +2093,10 @@ def _snap_bounds_to_audio_pause(
     end_time: float,
     *,
     cancel_event: Optional[threading.Event] = None,
+    min_start: Optional[float] = None,
+    max_start: Optional[float] = None,
+    min_end: Optional[float] = None,
+    max_end: Optional[float] = None,
 ) -> Tuple[float, float]:
     """Shift clip start/end slightly (+/-350ms) into the nearest low-energy breath/silence valley."""
     if end_time - start_time < 1.0 or not _probe_has_audio(source_path):
@@ -2099,12 +2104,28 @@ def _snap_bounds_to_audio_pause(
 
     s_lo = max(0.0, start_time - 0.35)
     s_hi = min(end_time - 0.5, start_time + 0.12)
-    snapped_s = _find_quiet_audio_valley(source_path, s_lo, s_hi, cancel_event=cancel_event)
+    if min_start is not None:
+        s_lo = max(s_lo, float(min_start))
+    if max_start is not None:
+        s_hi = min(s_hi, float(max_start))
+    snapped_s = (
+        _find_quiet_audio_valley(source_path, s_lo, s_hi, cancel_event=cancel_event)
+        if s_hi - s_lo >= 0.08
+        else None
+    )
     new_start = snapped_s if snapped_s is not None else start_time
 
     e_lo = max(new_start + 0.5, end_time - 0.12)
     e_hi = end_time + 0.40
-    snapped_e = _find_quiet_audio_valley(source_path, e_lo, e_hi, cancel_event=cancel_event)
+    if min_end is not None:
+        e_lo = max(e_lo, float(min_end))
+    if max_end is not None:
+        e_hi = min(e_hi, float(max_end))
+    snapped_e = (
+        _find_quiet_audio_valley(source_path, e_lo, e_hi, cancel_event=cancel_event)
+        if e_hi - e_lo >= 0.08
+        else None
+    )
     new_end = snapped_e if snapped_e is not None else end_time
     if new_end <= new_start + 0.4:
         return start_time, end_time
@@ -2654,12 +2675,30 @@ def crop_highlights_local(
             clip_cues = _remap_cues_for_segments(transcript_segments or [], cue_spans)
             audio_snapped = False
         else:
+            w_min_s = w_max_s = w_min_e = w_max_e = None
+            if all_sidecar_words:
+                w_min_s, w_max_s, w_min_e, w_max_e = word_safe_pause_window(
+                    abs_start, abs_end, all_sidecar_words, offset=clip_offset
+                )
             snapped_rel_s, snapped_rel_e = _snap_bounds_to_audio_pause(
-                clip_src, rel_start, rel_end, cancel_event=cancel_event
+                clip_src,
+                rel_start,
+                rel_end,
+                cancel_event=cancel_event,
+                min_start=w_min_s,
+                max_start=w_max_s,
+                min_end=w_min_e,
+                max_end=w_max_e,
             )
             orig_rel_e = rel_end
             rel_start = snapped_rel_s
-            rel_end = snapped_rel_e + 0.20 if snapped_rel_e == orig_rel_e else snapped_rel_e
+            if snapped_rel_e == orig_rel_e:
+                if w_max_e is not None:
+                    rel_end = min(orig_rel_e + 0.20, w_max_e) if w_max_e >= orig_rel_e else orig_rel_e
+                else:
+                    rel_end = orig_rel_e + 0.20
+            else:
+                rel_end = snapped_rel_e
             abs_start = round(clip_offset + rel_start, 3)
             abs_end = round(clip_offset + rel_end, 3)
             clip_cues = segments_for_clip(

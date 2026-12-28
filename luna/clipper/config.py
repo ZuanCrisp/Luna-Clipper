@@ -364,3 +364,8 @@ def stream_signals_enabled() -> bool:
 def mediashare_ocr_enabled() -> bool:
     """Read on-screen alerts when RapidOCR is installed (LUNA_MEDIASHARE_OCR=off disables it)."""
     return _env_enabled("LUNA_MEDIASHARE_OCR")
+
+
+def ranged_audio_enabled() -> bool:
+    """Fetch bounded ranged audio slices for >2h VODs in zero-API local mode (LUNA_RANGED_AUDIO=off disables it)."""
+    return _env_enabled("LUNA_RANGED_AUDIO")

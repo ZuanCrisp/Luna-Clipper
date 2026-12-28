@@ -7,6 +7,7 @@
 
 Zero external ML dependencies so it runs in <0.2s even on <8 GB RAM machines.
 """
+import bisect
 import math
 import re
 from typing import Dict, List, Optional, Sequence, Set, Tuple
@@ -628,3 +629,302 @@ def detect_content_type(
         return "listicle"
 
     return "talk"
+
+
+def _normalize_timed_words(words: Sequence[Dict]) -> List[Dict]:
+    """Filter and sort valid timed word dicts as [{start, end, text}]."""
+    out: List[Dict] = []
+    for w in words or ():
+        if not isinstance(w, dict):
+            continue
+        text = str(w.get("text") if w.get("text") is not None else (w.get("word") or "")).strip()
+        if not text:
+            continue
+        try:
+            ws = float(w["start"])
+            we = float(w["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (math.isfinite(ws) and math.isfinite(we)) or we < ws:
+            continue
+        out.append({"start": max(0.0, ws), "end": max(0.0, we), "text": text})
+    out.sort(key=lambda item: (item["start"], item["end"]))
+    return out
+
+
+def snap_clip_bounds_to_words(
+    start_time: float,
+    end_time: float,
+    words: Sequence[Dict],
+    *,
+    duration: float = 0.0,
+    lead_in: float = 0.12,
+    tail_out: float = 0.25,
+    min_clip_s: float = 0.0,
+    max_clip_s: float = 0.0,
+    peak_time: Optional[float] = None,
+    max_shift_s: float = 0.85,
+) -> Tuple[float, float]:
+    """Snap [start_time, end_time] cleanly onto word boundaries with safe silence air."""
+    orig_s = max(0.0, float(start_time))
+    orig_e = float(end_time)
+    if duration > 0.0:
+        orig_e = min(float(duration), orig_e)
+    norm_words = _normalize_timed_words(words)
+    if not norm_words or orig_e <= orig_s + 0.5:
+        return round(orig_s, 2), round(orig_e, 2)
+
+    n = len(norm_words)
+    w_starts = [w["start"] for w in norm_words]
+    eps = 0.015
+
+    # 1. Start snap: never cut mid-word
+    snapped_s = orig_s
+    pos_s = bisect.bisect_right(w_starts, orig_s) - 1
+    straddle_s: Optional[int] = None
+    for cand_i in range(max(0, pos_s - 2), min(n, pos_s + 2)):
+        wc = norm_words[cand_i]
+        if wc["start"] + eps < orig_s < wc["end"] - eps:
+            straddle_s = cand_i
+            break
+    if straddle_s is not None:
+        wi = norm_words[straddle_s]
+        w_dur = max(0.02, wi["end"] - wi["start"])
+        frac_passed = (orig_s - wi["start"]) / w_dur
+        if is_sentence_ending_token(wi["text"]) or frac_passed >= 0.45:
+            snapped_s = norm_words[straddle_s + 1]["start"] if straddle_s + 1 < n else wi["end"]
+        else:
+            snapped_s = wi["start"]
+
+    first_idx: Optional[int] = None
+    scan_s = max(0, bisect.bisect_right(w_starts, snapped_s) - 2)
+    while scan_s < n:
+        if norm_words[scan_s]["end"] > snapped_s + eps:
+            first_idx = scan_s
+            break
+        scan_s += 1
+
+    if first_idx is not None:
+        # Single-word orphan sentence-tail drop
+        if (
+            first_idx > 0
+            and first_idx + 1 < n
+            and is_sentence_ending_token(norm_words[first_idx]["text"])
+            and not is_question_ending(norm_words[first_idx]["text"])
+            and not is_sentence_ending_token(norm_words[first_idx - 1]["text"])
+        ):
+            adv_s = norm_words[first_idx + 1]["start"]
+            peak_ok = peak_time is None or adv_s <= float(peak_time)
+            dur_ok = min_clip_s <= 0.0 or (orig_e - adv_s) >= float(min_clip_s)
+            shift_ok = (adv_s - orig_s) <= max(1.5, float(max_shift_s))
+            if peak_ok and dur_ok and shift_ok:
+                first_idx += 1
+                snapped_s = adv_s
+
+        if straddle_s is None and (norm_words[first_idx]["start"] - orig_s) > float(max_shift_s):
+            new_start = orig_s
+        elif first_idx > 0:
+            prev_end = norm_words[first_idx - 1]["end"]
+            gap = norm_words[first_idx]["start"] - prev_end
+            safe_lead = min(float(lead_in), max(0.0, gap - 0.01)) if gap > 0.01 else 0.0
+            new_start = max(prev_end, norm_words[first_idx]["start"] - safe_lead)
+        else:
+            new_start = max(0.0, norm_words[0]["start"] - float(lead_in))
+    else:
+        new_start = orig_s
+
+    # 2. End snap: never cut mid-word
+    snapped_e = orig_e
+    pos_e = bisect.bisect_right(w_starts, orig_e) - 1
+    straddle_e: Optional[int] = None
+    for cand_j in range(max(0, pos_e - 2), min(n, pos_e + 2)):
+        wc = norm_words[cand_j]
+        if wc["start"] + eps < orig_e < wc["end"] - eps:
+            straddle_e = cand_j
+            break
+    if straddle_e is not None:
+        wj = norm_words[straddle_e]
+        w_dur = max(0.02, wj["end"] - wj["start"])
+        frac_cov = (orig_e - wj["start"]) / w_dur
+        prev_closed = straddle_e > 0 and is_sentence_ending_token(norm_words[straddle_e - 1]["text"])
+        if prev_closed or frac_cov < 0.45:
+            snapped_e = wj["start"]
+        else:
+            snapped_e = wj["end"]
+
+    last_idx: Optional[int] = None
+    scan_e = min(n - 1, max(0, bisect.bisect_left(w_starts, snapped_e) + 1))
+    while scan_e >= 0:
+        if norm_words[scan_e]["start"] < snapped_e - eps:
+            last_idx = scan_e
+            break
+        scan_e -= 1
+
+    if last_idx is not None:
+        if straddle_e is None and (orig_e - norm_words[last_idx]["end"]) > float(max_shift_s):
+            new_end = orig_e
+        elif last_idx + 1 < n:
+            next_start = norm_words[last_idx + 1]["start"]
+            gap = next_start - norm_words[last_idx]["end"]
+            safe_tail = min(float(tail_out), max(0.0, gap - 0.01)) if gap > 0.01 else 0.0
+            new_end = min(next_start, norm_words[last_idx]["end"] + safe_tail)
+        else:
+            new_end = norm_words[last_idx]["end"] + float(tail_out)
+    else:
+        new_end = orig_e
+
+    # 3. Clamp & invariants
+    new_start = max(0.0, new_start)
+    if duration > 0.0:
+        new_end = min(float(duration), new_end)
+
+    if peak_time is not None:
+        pk = float(peak_time)
+        if new_start > pk:
+            new_start = orig_s
+        if new_end < pk:
+            new_end = orig_e
+
+    orig_dur = orig_e - orig_s
+    if min_clip_s > 0.0 and orig_dur >= float(min_clip_s) and (new_end - new_start) < float(min_clip_s) * 0.90:
+        new_start, new_end = orig_s, orig_e
+    if max_clip_s > 0.0 and orig_dur <= float(max_clip_s) and (new_end - new_start) > float(max_clip_s):
+        new_start, new_end = orig_s, orig_e
+
+    if new_end <= new_start + 0.5:
+        return round(orig_s, 2), round(orig_e, 2)
+    return round(new_start, 2), round(new_end, 2)
+
+
+def snap_highlights_to_words(
+    highlights: List[Dict],
+    words: Sequence[Dict],
+    *,
+    duration: float = 0.0,
+    lead_in: float = 0.12,
+    tail_out: float = 0.25,
+    min_clip_s: float = 0.0,
+    max_clip_s: float = 0.0,
+) -> List[Dict]:
+    """Snap clip highlights (or compilation sub-segments) onto word boundaries without overlap."""
+    if not highlights:
+        return []
+    norm_words = _normalize_timed_words(words)
+    if not norm_words:
+        return [dict(h) for h in highlights]
+
+    snapped: List[Dict] = []
+    for h in highlights:
+        item = dict(h)
+        raw_segs = item.get("segments")
+        if isinstance(raw_segs, list) and len(raw_segs) >= 2:
+            new_segs = []
+            for seg in raw_segs:
+                sc = dict(seg)
+                ss, se = snap_clip_bounds_to_words(
+                    float(sc["start"]),
+                    float(sc["end"]),
+                    norm_words,
+                    duration=duration,
+                    lead_in=lead_in,
+                    tail_out=tail_out,
+                    min_clip_s=0.0,
+                    max_clip_s=0.0,
+                )
+                sc["start"] = ss
+                sc["end"] = se
+                new_segs.append(sc)
+            item["segments"] = new_segs
+            item["start_time"] = new_segs[0]["start"]
+            item["end_time"] = new_segs[-1]["end"]
+        else:
+            ns, ne = snap_clip_bounds_to_words(
+                float(item["start_time"]),
+                float(item["end_time"]),
+                norm_words,
+                duration=duration,
+                lead_in=lead_in,
+                tail_out=tail_out,
+                min_clip_s=min_clip_s,
+                max_clip_s=max_clip_s,
+                peak_time=float(item["peak_time"]) if item.get("peak_time") is not None else None,
+            )
+            item["start_time"] = ns
+            item["end_time"] = ne
+        if item.get("peak_time") is not None:
+            pk = float(item["peak_time"])
+            if pk < item["start_time"] or pk > item["end_time"]:
+                item["peak_time"] = round(max(item["start_time"], min(item["end_time"], pk)), 2)
+        snapped.append(item)
+
+    # Enforce strict non-overlap across non-compilation clips sorted chronologically
+    non_comp_idxs = [
+        i for i, it in enumerate(snapped)
+        if not (isinstance(it.get("segments"), list) and len(it["segments"]) >= 2)
+    ]
+    non_comp_idxs.sort(key=lambda idx: (float(snapped[idx]["start_time"]), float(snapped[idx]["end_time"])))
+    for pos in range(1, len(non_comp_idxs)):
+        prev = snapped[non_comp_idxs[pos - 1]]
+        curr = snapped[non_comp_idxs[pos]]
+        if float(curr["start_time"]) < float(prev["end_time"]):
+            mid = round(0.5 * (float(prev["end_time"]) + float(curr["start_time"])), 2)
+            prev_e = max(float(prev["start_time"]) + 0.5, mid)
+            curr_s = min(float(curr["end_time"]) - 0.5, mid)
+            if curr_s < prev_e:
+                prev_e = round(min(float(prev["end_time"]), float(curr["start_time"])), 2)
+                curr_s = max(prev_e, float(curr["start_time"]))
+            prev["end_time"] = round(prev_e, 2)
+            curr["start_time"] = round(curr_s, 2)
+            for edge_it in (prev, curr):
+                if edge_it.get("peak_time") is not None:
+                    pk = float(edge_it["peak_time"])
+                    edge_it["peak_time"] = round(
+                        max(float(edge_it["start_time"]), min(float(edge_it["end_time"]), pk)), 2
+                    )
+    return snapped
+
+
+def word_safe_pause_window(
+    start_time: float,
+    end_time: float,
+    words: Sequence[Dict],
+    *,
+    offset: float = 0.0,
+) -> Tuple[Optional[float], Optional[float], Optional[float], Optional[float]]:
+    """Return clip-relative (min_start, max_start, min_end, max_end) bounds that stay outside spoken words."""
+    norm_words = _normalize_timed_words(words)
+    if not norm_words:
+        return None, None, None, None
+    n = len(norm_words)
+    w_starts = [w["start"] for w in norm_words]
+    eps = 0.015
+
+    first_idx: Optional[int] = None
+    scan_s = max(0, bisect.bisect_right(w_starts, start_time) - 2)
+    while scan_s < n:
+        if norm_words[scan_s]["end"] > start_time + eps:
+            first_idx = scan_s
+            break
+        scan_s += 1
+
+    last_idx: Optional[int] = None
+    scan_e = min(n - 1, max(0, bisect.bisect_left(w_starts, end_time) + 1))
+    while scan_e >= 0:
+        if norm_words[scan_e]["start"] < end_time - eps:
+            last_idx = scan_e
+            break
+        scan_e -= 1
+
+    if first_idx is None or last_idx is None or last_idx < first_idx:
+        return None, None, None, None
+
+    prev_w = norm_words[first_idx - 1] if first_idx > 0 else None
+    first_w = norm_words[first_idx]
+    min_start = max(0.0, (prev_w["end"] if prev_w else 0.0) - float(offset))
+    max_start = max(min_start, first_w["start"] - float(offset))
+
+    last_w = norm_words[last_idx]
+    next_w = norm_words[last_idx + 1] if last_idx + 1 < n else None
+    min_end = max(0.0, last_w["end"] - float(offset))
+    max_end = max(min_end, next_w["start"] - float(offset)) if next_w else None
+    return min_start, max_start, min_end, max_end

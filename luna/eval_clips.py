@@ -610,6 +610,11 @@ def recall(
             by_mult: Dict[str, Dict] = {}
             primary_trace: Dict = {}
             primary_mult = mults[0]
+            ranged_url = (
+                str(entry.get("video") or "")
+                if (zero_api and audio_mode == "cache" and not media_path and float(meta.get("duration") or 0.0) > 7200.0)
+                else None
+            )
             for mult in mults:
                 req_n = max(1, base_n * mult)
                 tr: Dict = {}
@@ -628,6 +633,7 @@ def recall(
                     chapters=meta.get("chapters") or None,
                     trace=tr,
                     signals=signals,
+                    ranged_audio_url=ranged_url,
                 )
                 picked = res.get("highlights") or []
                 caught = sum(1 for mom in moments if _moment_matches_spans(mom, picked))

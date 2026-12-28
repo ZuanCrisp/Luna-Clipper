@@ -9,7 +9,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from .chat_replay import ChatFetch
 from .clipper import crop_highlights_local
-from .config import llm_provider, mediashare_ocr_enabled, stream_signals_enabled, transcribe_provider
+from .config import is_socks_proxy, llm_provider, mediashare_ocr_enabled, stream_signals_enabled, transcribe_provider
 from .downloader import (
     ActiveLivestreamError,
     _existing_download,
@@ -31,6 +31,7 @@ from .downloader import (
 )
 from .highlights import get_highlights
 from .llm import call_llm
+from .local_scorer import LONG_VOD_AUDIO_THRESHOLD_S
 from .signals import build_stream_signals
 from .transcriber import fetch_native_transcript_only, speech_to_text_unavailable_reason, transcribe_local
 
@@ -388,6 +389,17 @@ def generate_shorts(
     analysis_media = audio_path or source_path
     if analysis_media:
         hl_kwargs["media_path"] = analysis_media
+    resolved_hl_dur = float(
+        info.get("duration") or meta_info.get("duration") or transcript.get("duration") or 0.0
+    )
+    if (
+        effective_zero_api
+        and not analysis_media
+        and is_remote
+        and resolved_hl_dur > LONG_VOD_AUDIO_THRESHOLD_S
+        and not is_socks_proxy()
+    ):
+        hl_kwargs["ranged_audio_url"] = youtube_url
     if stream_signals is not None:
         hl_kwargs["signals"] = stream_signals
 

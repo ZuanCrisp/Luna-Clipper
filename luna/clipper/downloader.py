@@ -769,6 +769,83 @@ def download_audio_only(
         return run_ydl_with_cookie_fallback(fallback_opts, _run_audio)
 
 
+def resolve_audio_stream_source(
+    video_url: str,
+    *,
+    low_bitrate: bool = True,
+) -> Optional[Tuple[str, Dict[str, str]]]:
+    """Resolve a direct audio stream URL and HTTP headers without downloading the full file."""
+    local_path = _resolve_local_path(video_url)
+    if local_path:
+        return local_path, {}
+
+    if is_socks_proxy():
+        print("[download/ranged_audio] skipped under SOCKS proxy", flush=True)
+        return None
+
+    yt_dlp = _import_ytdlp()
+    if is_kick_url(video_url):
+        audio_fmt = "bestaudio/worst"
+    elif low_bitrate:
+        audio_fmt = "bestaudio[abr<=70]/worstaudio/bestaudio"
+    else:
+        audio_fmt = "bestaudio[format_note*=original]/bestaudio/best"
+
+    ydl_opts: Dict = {
+        "format": audio_fmt,
+        "format_sort": CLIPPER_FORMAT_SORT,
+        "skip_download": True,
+        "quiet": True,
+        "noplaylist": True,
+        "playlist_items": "1",
+        "match_filter": reject_active_livestream_filter,
+        **YTDLP_DOWNLOAD_TUNING,
+    }
+    _apply_clip_cookie_opt(ydl_opts)
+
+    def _extract_audio_url(cur_opts: Dict) -> Optional[Tuple[str, Dict[str, str]]]:
+        with create_youtube_dl(cur_opts, ytdlp_mod=yt_dlp) as ydl:
+            info = _normalize_playlist_info(ydl.extract_info(video_url, download=False))
+            raise_if_active_livestream(info)
+            if not isinstance(info, dict):
+                return None
+            stream_url = str(info.get("url") or "").strip()
+            headers = dict(info.get("http_headers") or {})
+            if not stream_url:
+                for rf in (info.get("requested_formats") or []):
+                    if not isinstance(rf, dict):
+                        continue
+                    vcodec = str(rf.get("vcodec") or "").lower()
+                    acodec = str(rf.get("acodec") or "").lower()
+                    rf_url = str(rf.get("url") or "").strip()
+                    if rf_url and acodec != "none" and vcodec in ("none", ""):
+                        stream_url = rf_url
+                        if rf.get("http_headers"):
+                            headers = dict(rf["http_headers"])
+                        break
+            if not stream_url:
+                return None
+            return stream_url, {str(k): str(v) for k, v in headers.items()}
+
+    try:
+        return run_ydl_with_cookie_fallback(ydl_opts, _extract_audio_url)
+    except Exception as err:
+        err_msg = str(err)
+        if isinstance(err, ActiveLivestreamError) or "CANCELLED_BY_USER" in err_msg:
+            raise
+        if low_bitrate or "403" in err_msg or "forbidden" in err_msg.lower():
+            fallback_opts = {**ydl_opts, "format": "bestaudio[ext=m4a]/bestaudio/best"}
+            try:
+                return run_ydl_with_cookie_fallback(fallback_opts, _extract_audio_url)
+            except Exception as fb_err:
+                if isinstance(fb_err, ActiveLivestreamError) or "CANCELLED_BY_USER" in str(fb_err):
+                    raise
+                print(f"[download/ranged_audio] fallback audio URL resolve failed: {fb_err}", flush=True)
+                return None
+        print(f"[download/ranged_audio] audio URL resolve failed: {err}", flush=True)
+        return None
+
+
 def merge_clip_ranges(
     segments: List[Tuple[float, float]],
     duration: float = 0.0,
