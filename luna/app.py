@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 import html
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -596,6 +597,8 @@ def parse_timestamp(ts: str) -> float:
     seconds = 0.0
     for value in values:
         seconds = seconds * 60 + value
+    if not math.isfinite(seconds):
+        raise ValueError(f"Invalid timestamp: {ts!r}")
     return seconds
 
 

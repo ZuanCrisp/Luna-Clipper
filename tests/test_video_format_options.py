@@ -1,9 +1,11 @@
+import asyncio
 import unittest
 from unittest.mock import patch, MagicMock
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from luna.app import (
     ProcessRequest,
     _enforce_youtube_short_policy,
+    api_process,
     extract_clip_segment,
     format_video_target,
     is_youtube_short_url,
@@ -17,6 +19,31 @@ class TestVideoFormatOptions(unittest.TestCase):
         self.assertEqual(parse_timestamp("03:20"), 200.0)
         self.assertEqual(parse_timestamp("01:15:30"), 4530.0)
         self.assertEqual(parse_timestamp("02:00:00"), 7200.0)
+        self.assertEqual(parse_timestamp("01:02.5"), 62.5)
+
+    @patch("luna.app.validate_workspace_assignment")
+    def test_reject_nonfinite_trim_times_before_workspace_setup(self, validate_workspace):
+        for fields in (
+            {"start_time": "NaN"},
+            {"end_time": "inf"},
+            {"end_time": "1e308:00"},
+            {"segments": [
+                {"start_time": "00:00", "end_time": "00:30"},
+                {"start_time": "00:NaN", "end_time": "01:00"},
+            ]},
+        ):
+            with self.subTest(fields=fields):
+                req = ProcessRequest(
+                    url="https://youtube.com/watch?v=abcdefghijk",
+                    action="manual_clip",
+                    workspace_name="Test",
+                    **fields,
+                )
+                with self.assertRaises(HTTPException) as error:
+                    asyncio.run(api_process(req, BackgroundTasks()))
+                self.assertEqual(error.exception.status_code, 400)
+                validate_workspace.assert_not_called()
+
     def test_process_request_model_defaults(self):
         req = ProcessRequest(
             url="https://youtube.com/watch?v=123",
