@@ -323,7 +323,7 @@ def load_youtube_live_chat(path: str) -> List[ChatMessage]:
         return []
 
 
-def parse_kick_messages(payloads: Iterable[Dict], vod_start_ts: float) -> List[ChatMessage]:
+def parse_kick_messages(payloads: Iterable[Dict], vod_start_ts: float, duration: float = math.inf) -> List[ChatMessage]:
     """Turn Kick chat-history API pages into messages timed relative to the VOD start."""
     from datetime import datetime
 
@@ -345,6 +345,9 @@ def parse_kick_messages(payloads: Iterable[Dict], vod_start_ts: float) -> List[C
                 ts = datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp()
             except ValueError:
                 continue
+            offset = ts - vod_start_ts
+            if not 0 <= offset < duration:
+                continue
             sender = m.get("sender") or {}
             mtype = str(m.get("type") or "message").lower()
             kind = "msg"
@@ -362,7 +365,7 @@ def parse_kick_messages(payloads: Iterable[Dict], vod_start_ts: float) -> List[C
                     if amt:
                         amount = f"{amt} KICKS"
             messages.append(ChatMessage(
-                t=max(0.0, ts - vod_start_ts),
+                t=offset,
                 text=str(m.get("content") or ""),
                 author=str(sender.get("username") or sender.get("slug") or ""),
                 kind=kind,
