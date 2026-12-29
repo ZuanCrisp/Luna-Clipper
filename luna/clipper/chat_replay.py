@@ -176,7 +176,7 @@ def fetch_kick_chat(
     if not pages:
         print(f"[chat/kick] no chat history ({failures['count']} failed requests)", flush=True)
         return []
-    messages = parse_kick_messages(pages, vod_start_ts)
+    messages = parse_kick_messages(pages, vod_start_ts, duration)
     print(f"[chat/kick] {len(messages)} chat messages from {len(pages)} history slices", flush=True)
     return messages
 
@@ -244,7 +244,8 @@ class ChatFetch:
                 self.messages = fetch_youtube_live_chat(url, out_dir, video_id=info.get("id"), cancel_event=self._stop_signal)
                 return
             cache_id = source_cache_id(url)
-            cache_path = os.path.join(out_dir, f"chat_{cache_id}.kick_chat.json") if cache_id else ""
+            # Older caches mapped pre-stream messages to zero, indistinguishable from real opening chat.
+            cache_path = os.path.join(out_dir, f"chat_{cache_id}.v2.kick_chat.json") if cache_id else ""
             cached = _load_chat_cache(cache_path)
             if cached is not None:
                 self.messages = cached

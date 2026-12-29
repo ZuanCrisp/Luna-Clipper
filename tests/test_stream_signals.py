@@ -90,6 +90,20 @@ class TestChatParsing(unittest.TestCase):
         self.assertEqual(msgs[1].kind, "paid")
         self.assertEqual(msgs[1].amount, "100 KICKS")
 
+    def test_kick_fetch_only_scores_messages_inside_the_recording(self):
+        session = MagicMock()
+        session.get.return_value.status_code = 200
+        session.get.return_value.json.return_value = {"data": {"messages": [
+            {"id": 1, "created_at": "2023-11-14T22:13:19Z", "type": "gift"},
+            {"id": 2, "created_at": "2023-11-14T22:13:20Z", "content": "start"},
+            {"id": 3, "created_at": "2023-11-14T22:13:29.999Z", "content": "end"},
+            {"id": 4, "created_at": "2023-11-14T22:13:30Z", "type": "gift"},
+            {"id": 5, "created_at": "2023-11-14T22:13:31Z", "type": "gift"},
+        ]}}
+        messages = chat_replay.fetch_kick_chat("668", 1_700_000_000.0, 10.0, session=session)
+        self.assertEqual([m.text for m in messages], ["start", "end"])
+        self.assertEqual(signals.chat_events(messages), [])
+
     def test_kick_fetch_samples_history_and_stops_when_every_call_fails(self):
         ok = MagicMock()
         ok.status_code = 200
@@ -346,6 +360,8 @@ class TestKickChatCache(unittest.TestCase):
         info = {"channel_id": "668", "timestamp": 1_700_000_000, "duration": 60}
         msgs = [ChatMessage(t=1.0, text="LUL", author="a"), ChatMessage(t=2.0, text="", author="b", kind="paid", amount="5 KICKS")]
         with tempfile.TemporaryDirectory() as tmp:
+            legacy_path = os.path.join(tmp, f"chat_{chat_replay.source_cache_id(KICK_URL)}.kick_chat.json")
+            chat_replay._save_chat_cache(legacy_path, [ChatMessage(t=0.0, text="old", author="x")])
             with patch.object(chat_replay, "fetch_kick_chat", return_value=msgs) as first:
                 self.assertEqual(chat_replay.ChatFetch(KICK_URL, info, True, tmp).result(), msgs)
             first.assert_called_once()
