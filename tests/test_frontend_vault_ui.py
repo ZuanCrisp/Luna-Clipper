@@ -615,6 +615,17 @@ class TestFrontendVaultUI(unittest.TestCase):
         self.assertNotIn("t-btn", btn_slice)
         self.assertIn("font-normal", btn_slice)
 
+        # Persistent startup update toast: no auto-close, no X button, survives reload until Dismiss
+        fn_start = html.index("function showUpdateAvailableToast")
+        fn_slice = html[fn_start:html.index("async function checkForLunaUpdatesAuto", fn_start)]
+        self.assertIn("timeout: 0", fn_slice)
+        self.assertIn("closable: false", fn_slice)
+        self.assertNotIn("timeout: 5000", fn_slice)
+        self.assertNotIn("luna_update_toast_shown_version", html)
+        self.assertIn("function dismissUpdateAvailableToast", html)
+        self.assertGreaterEqual(html.count("dismissUpdateAvailableToast()"), 2)
+        self.assertIn("timeout, remaining: timeout", html)
+
     def test_workspace_type_hygiene_labels_and_ai_clipper_lock(self):
         """Audio MP3 gets its own label, Use Existing filters by matching bucket, and AI Clipper locks to Create New."""
         html = self.source

@@ -252,6 +252,52 @@ class BrowserSmokeTest(unittest.TestCase):
         expect(self.page.locator("#checkUpdatesSpinner")).to_be_hidden()
         self.assertEqual(self.errors, [])
 
+    def test_qa3b_startup_update_toast_persists_until_dismissed(self):
+        self.page.route("**/api/system/check-update*", lambda route: route.fulfill(json={
+            "update_available": True,
+            "latest_version": "v9.9.9",
+            "current_version": "v3.3.5",
+            "release_title": "v9.9.9: Persistent Update Toast",
+            "busy_jobs": False,
+        }))
+        self._open()
+        dismiss_btn = self.page.locator("#btnToastUpdateDismiss")
+        update_btn = self.page.locator("#btnToastUpdateNow")
+        expect(dismiss_btn).to_be_visible(timeout=5000)
+        expect(update_btn).to_be_visible(timeout=5000)
+        toast_card = self.page.locator("#toastNotification .luna-toast-card:has(#btnToastUpdateDismiss)")
+        expect(toast_card.locator(".luna-toast-close")).to_have_count(0)
+
+        # Transient toasts must not evict the persistent update toast, and it must stay past 5s.
+        self.page.evaluate(
+            "() => { for (let i = 0; i < 4; i++) lunaToast.add({ type: 'info', description: 'Transient ' + i, timeout: 250 }); }"
+        )
+        self.page.wait_for_timeout(5500)
+        expect(dismiss_btn).to_be_visible()
+        expect(update_btn).to_be_visible()
+
+        # Opening Update now closes the toast temporarily without writing permanent dismissal.
+        update_btn.click()
+        expect(dismiss_btn).to_have_count(0)
+        expect(self.page.locator("#updateModalHeading")).to_have_text("Update v9.9.9 Available", timeout=5000)
+        self.page.click("#updateModalLaterBtn")
+        expect(self.page.locator("#updateModal")).to_be_hidden(timeout=5000)
+
+        # Reloading before clicking Dismiss brings the update toast back.
+        self.page.reload(wait_until="domcontentloaded")
+        expect(dismiss_btn).to_be_visible(timeout=5000)
+
+        # Clicking Dismiss stores the version in localStorage and suppresses it across reloads.
+        dismiss_btn.click()
+        expect(dismiss_btn).to_have_count(0)
+        stored = self.page.evaluate("() => localStorage.getItem('luna_dismissed_update_version')")
+        self.assertEqual(stored, "v9.9.9")
+
+        self.page.reload(wait_until="domcontentloaded")
+        self.page.wait_for_timeout(2000)
+        expect(dismiss_btn).to_have_count(0)
+        self.assertEqual(self.errors, [])
+
     def test_qa4_studio_background_preset_autosaves_without_leave_guard(self):
         self._open()
         self._open_settings(category="background")

@@ -6295,7 +6295,7 @@ const lunaToast = (() => {
       window.lucide.createIcons({ root: card });
     }
 
-    const entry = { id, el: card, timer: null, remaining: timeout, startedAt: 0 };
+    const entry = { id, el: card, timer: null, timeout, remaining: timeout, startedAt: 0 };
     active.set(id, entry);
 
     requestAnimationFrame(() => {
@@ -6361,11 +6361,22 @@ const lunaToast = (() => {
       }
     }
     if (typeof patch.timeout === 'number') {
+      entry.timeout = patch.timeout;
       if (patch.timeout > 0) {
-        scheduleClose(entry, patch.timeout);
-      } else if (entry.timer) {
-        clearTimeout(entry.timer);
-        entry.timer = null;
+        if (!isExpanded) {
+          scheduleClose(entry, patch.timeout);
+        } else {
+          if (entry.timer) {
+            clearTimeout(entry.timer);
+            entry.timer = null;
+          }
+          entry.remaining = patch.timeout;
+        }
+      } else {
+        if (entry.timer) {
+          clearTimeout(entry.timer);
+          entry.timer = null;
+        }
         entry.remaining = 0;
       }
     }
@@ -12160,6 +12171,7 @@ updateVaultBadge();
 
 let __pendingUpdateInfo = null;
 let __lunaUpdateToastId = null;
+let __lunaUpdateAvailableToastId = null;
 let __lunaUpdateInFlight = false;
 let __updateModalDetailsOpen = false;
 
@@ -12275,6 +12287,7 @@ function openUpdateModal(data) {
   const okBtn = document.getElementById('updateModalOkBtn');
   if (!modal || !box) return;
 
+  dismissUpdateAvailableToast();
   __pendingUpdateInfo = data || null;
   setUpdateModalDetailsExpanded(false);
   const available = Boolean(data && data.update_available);
@@ -12364,6 +12377,13 @@ function closeUpdateModal() {
   }, 150);
 }
 
+function dismissUpdateAvailableToast() {
+  if (__lunaUpdateAvailableToastId) {
+    lunaToast.close(__lunaUpdateAvailableToastId);
+    __lunaUpdateAvailableToastId = null;
+  }
+}
+
 function showUpdateAvailableToast(data) {
   if (!data || !data.update_available) return;
   const ver = String(data.latest_version || data.latest_short_sha || '').trim();
@@ -12371,19 +12391,19 @@ function showUpdateAvailableToast(data) {
 
   try {
     if (localStorage.getItem('luna_dismissed_update_version') === ver) return;
-    if (sessionStorage.getItem('luna_update_toast_shown_version') === ver) return;
-    sessionStorage.setItem('luna_update_toast_shown_version', ver);
   } catch (e) {}
+
+  if (__lunaUpdateAvailableToastId && lunaToast.has(__lunaUpdateAvailableToastId)) return;
 
   const titleText = `Update ${ver} is available`;
   const rawRelTitle = String(data.release_title || '').trim();
   const descText = rawRelTitle && rawRelTitle !== ver ? rawRelTitle : 'A new Luna release is ready to install.';
 
-  lunaToast.add({
+  __lunaUpdateAvailableToastId = lunaToast.add({
     type: 'info',
     title: titleText,
     description: descText,
-    timeout: 5000,
+    timeout: 0,
     closable: false,
     actions: [
       {
@@ -12393,6 +12413,9 @@ function showUpdateAvailableToast(data) {
           try {
             localStorage.setItem('luna_dismissed_update_version', ver);
           } catch (e) {}
+          if (__lunaUpdateAvailableToastId === id) {
+            __lunaUpdateAvailableToastId = null;
+          }
           lunaToast.close(id);
         },
       },
@@ -12401,6 +12424,9 @@ function showUpdateAvailableToast(data) {
         label: 'Update now',
         variant: 'primary',
         onClick: (id) => {
+          if (__lunaUpdateAvailableToastId === id) {
+            __lunaUpdateAvailableToastId = null;
+          }
           lunaToast.close(id);
           openUpdateModal(data);
         },
@@ -12498,6 +12524,7 @@ async function startLunaUpdate() {
   const targetSha = __pendingUpdateInfo ? __pendingUpdateInfo.latest_sha : null;
   const targetTag = __pendingUpdateInfo ? __pendingUpdateInfo.target_tag : null;
   closeUpdateModal();
+  dismissUpdateAvailableToast();
   __lunaUpdateInFlight = true;
 
   __lunaUpdateToastId = lunaToast.add({
