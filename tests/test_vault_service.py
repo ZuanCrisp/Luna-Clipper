@@ -213,6 +213,50 @@ class TestVaultService(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["id"], "keep_2")
 
+    def _save_clips(self, *names):
+        """Create a project folder with the given files; media files become items named after the file."""
+        clip_dir = os.path.join(self.test_dir, "01-AI-Clips", "Workspace 01")
+        os.makedirs(clip_dir, exist_ok=True)
+        files = []
+        for name in names:
+            path = os.path.join(clip_dir, name)
+            with open(path, "wb") as f:
+                f.write(b"data")
+            if name.endswith((".mp4", ".mp3")):
+                files.append({"id": name, "title": name, "filename": name, "file_path": path})
+        vault_service.save_project_metadata(
+            clip_dir,
+            {"project_id": "proj_subs", "workspace_name": "Workspace 01", "folder_path": clip_dir, "files": files},
+        )
+        return clip_dir
+
+    def test_delete_vault_item_removes_its_subtitle_files(self):
+        """Verify the deleted clip's .srt / .words.json go too, and nothing else does."""
+        clip_dir = self._save_clips(
+            "short_00.mp4", "short_00.srt", "short_00.words.json",
+            "short_01.mp4", "short_01.srt", "short_01.words.json",
+            "transcript.srt", "transcript.words.json",
+        )
+        self.assertEqual(vault_service.delete_vault_item("short_00.mp4"), "deleted")
+        self.assertEqual(
+            sorted(os.listdir(clip_dir)),
+            ["meta.json", "short_01.mp4", "short_01.srt", "short_01.words.json",
+             "transcript.srt", "transcript.words.json"],
+        )
+
+    def test_delete_last_vault_item_with_subtitles_removes_folder(self):
+        """Verify leftover subtitles no longer keep an empty workspace folder on disk."""
+        clip_dir = self._save_clips("short_00.mp4", "short_00.srt", "short_00.words.json")
+        self.assertEqual(vault_service.delete_vault_item("short_00.mp4"), "deleted")
+        self.assertFalse(os.path.exists(clip_dir))
+
+    def test_delete_vault_item_keeps_subtitles_still_in_use(self):
+        """Verify subtitles shared with another file, and the project transcript, are kept."""
+        clip_dir = self._save_clips("talk.mp4", "talk.mp3", "talk.srt", "transcript.mp4", "transcript.srt")
+        self.assertEqual(vault_service.delete_vault_item("talk.mp4"), "deleted")
+        self.assertEqual(vault_service.delete_vault_item("transcript.mp4"), "deleted")
+        self.assertEqual(sorted(os.listdir(clip_dir)), ["meta.json", "talk.mp3", "talk.srt", "transcript.srt"])
+
     def test_delete_vault_item_not_found(self):
         """Verify delete_vault_item reports not_found when the id does not exist."""
         result = vault_service.delete_vault_item("non_existent_id")
