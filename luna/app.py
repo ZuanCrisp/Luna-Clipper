@@ -4408,7 +4408,7 @@ def _has_active_processing_jobs() -> bool:
     for j in jobs.values():
         if isinstance(j, dict) and j.get("status") in ("queued", "processing"):
             return True
-    return False
+    return studio_service.has_running_render_job()
 
 
 class ApplyUpdateRequest(BaseModel):
@@ -4438,7 +4438,7 @@ async def api_apply_update(req: ApplyUpdateRequest = ApplyUpdateRequest()):
     if _has_active_processing_jobs():
         raise HTTPException(
             status_code=409,
-            detail="A download or clip job is currently running. Wait for it to finish or cancel it before updating.",
+            detail="A download, clip or Studio export job is currently running. Wait for it to finish or cancel it before updating.",
         )
 
     clean_target_tag = str(req.target_tag or "").strip()

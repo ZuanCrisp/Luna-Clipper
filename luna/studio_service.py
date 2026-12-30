@@ -4951,6 +4951,12 @@ def get_studio_render_job(job_id: str) -> Optional[Dict[str, Any]]:
         return dict(rec) if rec else None
 
 
+def has_running_render_job() -> bool:
+    """True while a Studio export is rendering or waiting for a render slot."""
+    with _STUDIO_JOBS_LOCK:
+        return any(rec.get("status") == "running" for rec in _STUDIO_JOBS.values())
+
+
 _PRERENDER_LOCK = threading.Lock()
 _PRERENDERS: Dict[Tuple[str, str], Dict[str, Any]] = {}
 

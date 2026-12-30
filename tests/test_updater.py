@@ -240,6 +240,43 @@ class TestUpdater(unittest.TestCase):
             self.assertEqual(st["status"], "completed")
             self.assertEqual(st["updated_short_sha"], "2222222")
 
+    def test_running_studio_export_blocks_update(self):
+        """An update restarts Luna, so it must wait for a Studio export like any other job."""
+        import threading
+        from luna import studio_service
+
+        client = TestClient(app_module.app)
+        rendering = threading.Event()
+        release = threading.Event()
+
+        def slow_export(*_args, **_kwargs):
+            rendering.set()
+            release.wait(timeout=10)
+            return "clip.mp4", "clip.mp4", None
+
+        with patch.dict(app_module.jobs, clear=True), \
+                patch.dict(studio_service._STUDIO_JOBS, clear=True), \
+                patch.dict(app_module._update_state, {"status": "idle"}), \
+                patch.object(studio_service, "export_studio_clip", side_effect=slow_export), \
+                patch.object(app_module, "check_app_updates", side_effect=lambda *a, **k: {}), \
+                patch.object(app_module, "run_app_update", return_value={}) as run_update:
+            job_id = studio_service.start_studio_render_job("proj", "clip", "download", {})["jobId"]
+            try:
+                self.assertTrue(rendering.wait(timeout=5))
+                self.assertTrue(client.get("/api/system/check-update").json()["busy_jobs"])
+                blocked = client.post("/api/system/apply-update", json={"auto_restart": False})
+                self.assertEqual(blocked.status_code, 409)
+                self.assertIn("Studio export", blocked.json()["detail"])
+                run_update.assert_not_called()
+            finally:
+                release.set()
+            for _ in range(100):
+                if studio_service.get_studio_render_job(job_id)["status"] != "running":
+                    break
+                time.sleep(0.02)
+            self.assertEqual(studio_service.get_studio_render_job(job_id)["status"], "done")
+            self.assertFalse(client.get("/api/system/check-update").json()["busy_jobs"])
+
     def test_supervised_restart_exits_with_restart_code_without_spawning_new_terminal(self):
         import threading
         exit_codes = []
