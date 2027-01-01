@@ -6187,12 +6187,6 @@ html[data-theme="light"] .luna-bg-light-notice {
   color: #525252;
 }
 
-/* Brand mark silhouette inversion on light canvas */
-html[data-theme="light"] .nav-logo-img,
-html[data-theme="light"] .luna-sb-logo-img {
-  filter: invert(1);
-}
-
 /* Top Floating Pill Nav */
 html[data-theme="light"] .pill-nav {
   background: rgba(255, 255, 255, 0.88) !important;

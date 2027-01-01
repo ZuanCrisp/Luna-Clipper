@@ -1,22 +1,18 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="luna/assets/dark-banner.png">
-    <source media="(prefers-color-scheme: light)" srcset="luna/assets/light-banner.png">
-    <img src="luna/assets/light-banner.png" alt="Luna" width="100%" />
-  </picture>
-</p>
 <div align="center">
 
-### Local-First Video Downloader & AI Clipper
+<img src="luna/assets/logo-app.png" alt="Luna" width="128" />
 
----
+# Luna
 
-[Install](#install) · [Update](#update) · [Features](#features) · [Roadmap](ROADMAP.md) · [MCP](MCP.md) · [Docker](#docker) · [Security](SECURITY.md) · [FAQ](#faq)
+**Local-First Video Downloader & AI Clipper**<br />
+Available on Windows, macOS, and Linux.
 
-[![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)](.python-version)
-[![FastAPI](https://img.shields.io/badge/FastAPI-local-009688?style=flat-square&logo=fastapi&logoColor=white)](requirements.txt)
-[![FFmpeg](https://img.shields.io/badge/FFmpeg-auto--setup-007808?style=flat-square&logo=ffmpeg&logoColor=white)](#manual-install)
-[![AGPL-3.0 license](https://img.shields.io/badge/license-AGPL--3.0-f4c430?style=flat-square)](LICENSE)
+[Install](#install) · [Features](#features) · [Roadmap](ROADMAP.md) · [MCP](MCP.md) · [Security](SECURITY.md) · [FAQ](#faq)
+
+[![Release](https://img.shields.io/github/v/release/miqdadbadjuber/luna?style=flat-square&label=Release&labelColor=171717&color=404040)](https://github.com/miqdadbadjuber/luna/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/miqdadbadjuber/luna/ci.yml?branch=main&style=flat-square&label=CI&labelColor=171717&color=404040)](https://github.com/miqdadbadjuber/luna/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-404040?style=flat-square&labelColor=171717&logo=python&logoColor=white)](.python-version)
+[![AGPL-3.0 license](https://img.shields.io/badge/License-AGPL--3.0-404040?style=flat-square&labelColor=171717)](LICENSE)
 
 </div>
 
