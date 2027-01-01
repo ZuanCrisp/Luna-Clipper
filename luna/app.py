@@ -3559,6 +3559,21 @@ def _unique_zip_arcname(filename: str, seen_names: set[str]) -> str:
     return candidate
 
 
+def _build_zip(job_id: str, entries: List[Tuple[str, str]]) -> str:
+    """Pack files into a temporary ZIP and return its path. Blocking: call it off the event loop."""
+    fd, zip_path = tempfile.mkstemp(prefix=f"luna_{job_id}_", suffix=".zip")
+    try:
+        os.close(fd)
+        # MP4 and MP3 are already compressed; deflating them only costs time.
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as zipf:
+            for file_full, arcname in entries:
+                zipf.write(file_full, arcname=arcname)
+    except BaseException:
+        _remove_temp_file(zip_path)
+        raise
+    return zip_path
+
+
 @app.get("/api/download-zip/{job_id}")
 async def api_download_zip(job_id: str, background_tasks: BackgroundTasks):
     if job_id not in jobs or jobs[job_id].get("status") != "completed":
@@ -3596,15 +3611,7 @@ async def api_download_zip(job_id: str, background_tasks: BackgroundTasks):
         raise HTTPException(status_code=404, detail="No downloadable files found for this job")
 
     zip_filename = f"media_{job_id}.zip"
-    fd, zip_path = tempfile.mkstemp(prefix=f"luna_{job_id}_", suffix=".zip")
-    try:
-        os.close(fd)
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-            for file_full, arcname in entries:
-                zipf.write(file_full, arcname=arcname)
-    except BaseException:
-        _remove_temp_file(zip_path)
-        raise
+    zip_path = await asyncio.to_thread(_build_zip, job_id, entries)
 
     # Temporary file, removed after the response is sent instead of piling up in output/.
     background_tasks.add_task(_remove_temp_file, zip_path)

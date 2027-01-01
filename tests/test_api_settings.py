@@ -408,6 +408,57 @@ class TestApiSettings(unittest.TestCase):
             finally:
                 app_module.jobs.pop(job_id, None)
 
+    def test_download_zip_does_not_block_other_requests(self):
+        """Another request must be answered while the archive is still being written."""
+        import asyncio
+        import threading
+        import zipfile
+        import httpx
+        import luna.app as app_module
+
+        job_id = "zip_nonblocking_job"
+        out_root = os.path.join(os.path.dirname(self.env_path), "output")
+        job_dir = os.path.join(out_root, job_id)
+        os.makedirs(job_dir, exist_ok=True)
+        with open(os.path.join(job_dir, "clip_01.mp4"), "wb") as f:
+            f.write(b"fake-mp4-bytes")
+
+        writing = threading.Event()
+        status_answered = threading.Event()
+        answered_while_writing = []
+        orig_write = zipfile.ZipFile.write
+
+        def held_write(zipf, *args, **kwargs):
+            writing.set()
+            answered_while_writing.append(status_answered.wait(timeout=5))
+            return orig_write(zipf, *args, **kwargs)
+
+        async def run():
+            transport = httpx.ASGITransport(app=app_module.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as client:
+                download = asyncio.create_task(client.get(f"/api/download-zip/{job_id}"))
+                while not writing.is_set() and not download.done():
+                    await asyncio.sleep(0.01)
+                status = await client.get(f"/api/status/{job_id}")
+                status_answered.set()
+                return status, await download
+
+        app_module.jobs[job_id] = {
+            "id": job_id,
+            "status": "completed",
+            "results": [{"filename": "clip_01.mp4"}],
+        }
+        try:
+            with (
+                patch.object(app_module, "OUTPUT_DIR", out_root),
+                patch.object(zipfile.ZipFile, "write", held_write),
+            ):
+                status, download = asyncio.run(run())
+        finally:
+            app_module.jobs.pop(job_id, None)
+        self.assertEqual((status.status_code, download.status_code), (200, 200))
+        self.assertEqual(answered_while_writing, [True])
+
     def test_remove_temp_file_ignores_missing_path(self):
         import tempfile
         import luna.app as app_module
