@@ -4,7 +4,7 @@ Release status, planned work, and full release history for Luna. See [README.md]
 
 ## Current release
 
-Latest version: [v3.3.6](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.6) (local media downloader, Full Video Studio, and AI Short Clips workspace). See the [release notes](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.6) for changes.
+Latest version: [v3.3.7](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.7) (local media downloader, Full Video Studio, and AI Short Clips workspace). See the [release notes](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.7) for changes.
 
 ## Planned
 
@@ -18,10 +18,11 @@ Items below are listed by priority rather than tied to fixed version numbers, so
 
 ## Release history
 
-All 22 releases, newest first, linked to their [GitHub release notes](https://github.com/miqdadbadjuber/luna/releases).
+All 23 releases, newest first, linked to their [GitHub release notes](https://github.com/miqdadbadjuber/luna/releases).
 
 | Version | Summary |
 |---------|---------|
+| [v3.3.7](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.7) | Build download ZIPs off the event loop with `ZIP_STORED` (#91), block in-app updates while a Studio export is running (#92), and delete paired clip `.srt` and `.words.json` files when removing a clip (#94). |
 | [v3.3.6](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.6) | Filter Kick chat replay messages to the recorded VOD window with v2 cache invalidation (#90, fixes #89), keep startup update notifications visible until dismissed, and fix persistent toast eviction in `lunaToast`. |
 | [v3.3.5](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.5) | Ranged audio scoring on shortlisted candidates for streams over 2 hours in local zero-API mode (`LUNA_RANGED_AUDIO`), word-level clip boundary snapping, neighbor-clamped local segments, and word-safe silence snapping. |
 | [v3.3.4](https://github.com/miqdadbadjuber/luna/releases/tag/v3.3.4) | Preserve clips when concurrent jobs share a workspace name (#85), add Kick chat timeouts, worker-owned sessions, atomic cache cleanup, and OCR pipe close (#86), and reject non-finite manual trim timestamps (#88, fixes #87). |
