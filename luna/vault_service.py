@@ -544,6 +544,24 @@ def list_vault_items() -> List[Dict[str, Any]]:
     return items
 
 
+def _remove_subtitle_sidecars(media_path: str) -> None:
+    """Remove the .srt / .words.json files paired with a deleted media file."""
+    folder, filename = os.path.split(os.path.abspath(media_path))
+    stem = os.path.splitext(filename)[0]
+    # transcript.srt / transcript.words.json belong to the whole project, not to one clip.
+    if stem.lower() == "transcript":
+        return
+    sidecars = {f"{stem}{ext}".lower() for ext in (".srt", ".words.json")}
+    names = _safe_listdir(folder)
+    # Another media file with the same name (clip.mp4 and clip.mp3) still needs them.
+    if any(n.lower() not in sidecars and os.path.splitext(n)[0].lower() == stem.lower() for n in names):
+        return
+    for name in names:
+        path = os.path.join(folder, name)
+        if name.lower() in sidecars and os.path.isfile(path):
+            _safe_remove_path(path)
+
+
 def delete_vault_item(item_id: str) -> str:
     """Delete one media item by id.
 
@@ -597,9 +615,10 @@ def delete_vault_item(item_id: str) -> str:
                 continue
 
             file_path = item_to_delete.get("file_path") if item_to_delete else None
-            if file_path and _is_inside_storage(file_path, root) and os.path.isfile(file_path):
-                if not _safe_remove_path(file_path):
+            if file_path and _is_inside_storage(file_path, root):
+                if os.path.isfile(file_path) and not _safe_remove_path(file_path):
                     return "locked"
+                _remove_subtitle_sidecars(file_path)
 
             thumb_path = item_to_delete.get("thumbnail_path") if item_to_delete else None
             if thumb_path and _is_inside_storage(thumb_path, root) and os.path.isfile(thumb_path):
