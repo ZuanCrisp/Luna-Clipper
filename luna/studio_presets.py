@@ -71,11 +71,10 @@ def _clean_settings(mode: str, raw: Any) -> Dict[str, Any]:
                 "cropRatio": studio_service._sanitize_crop_ratio(raw.get("cropRatio")),
                 "audioEnhance": studio_service._sanitize_audio_enhance(raw.get("audioEnhance")),
             }
-        style = str(raw.get("subStyle") or "none")
         size = str(raw.get("subSize") or "medium")
         pos = str(raw.get("subPos") or "bottom")
         return {
-            "subStyle": style if style in studio_service.STUDIO_SUB_PRESETS else "none",
+            "subStyle": studio_service.resolve_sub_style(raw.get("subStyle"), default="none"),
             "subSize": size if size in SUBTITLE_SIZES else "medium",
             "customScale": max(45, min(200, studio_service._safe_int(raw.get("customScale"), 100))),
             "subPos": pos if pos in SUBTITLE_POSITIONS else "bottom",

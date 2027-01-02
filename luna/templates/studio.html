@@ -144,13 +144,15 @@
     }
 
     .sub-style-card {
-      height: 46px;
-      border-radius: 11px;
+      height: 44px;
+      border-radius: 10px;
       background: #1a1a1a;
       border: 1.5px solid rgba(255, 255, 255, 0.06);
       display: flex;
       align-items: center;
       justify-content: center;
+      padding: 2px 4px;
+      overflow: hidden;
       cursor: pointer;
       position: relative;
       transition: border-color 140ms ease, background 140ms ease;
@@ -555,9 +557,51 @@
       display: none;
     }
 
-    /* Lightweight pure-CSS subtitle overlay (Off + Selene) */
+    /* Lightweight pure-CSS subtitle overlay (Off + Selene) + 1:1 animated stage layer */
     #mediaFrameBox {
       container-type: size;
+    }
+
+    /* Do not add z-index, opacity, transform, filter, isolation, or overflow here
+       so mix-blend-mode: difference children blend directly against #videoEl. */
+    .subtitle-stage-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .sub-stage-el {
+      position: absolute;
+      z-index: 14;
+      pointer-events: none;
+      line-height: 1.0;
+      white-space: nowrap;
+      text-rendering: geometricPrecision;
+      -webkit-font-smoothing: antialiased;
+      transform-origin: center center;
+      will-change: transform, opacity, filter;
+    }
+
+    .sub-diff-el {
+      mix-blend-mode: difference;
+    }
+
+    .sub-stage-row {
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+    }
+
+    .sub-stage-word {
+      display: inline-block;
+      white-space: pre;
+    }
+
+    .sub-stage-ch {
+      display: inline-block;
+      white-space: pre;
+      transform-origin: center center;
+      will-change: transform, filter;
     }
 
     .subtitle-overlay-box {
@@ -575,6 +619,14 @@
       border-radius: 6px;
       text-rendering: geometricPrecision;
       -webkit-font-smoothing: antialiased;
+    }
+
+    .subtitle-overlay-box.is-drag-proxy {
+      background: transparent !important;
+      width: 68%;
+      min-height: 12cqh;
+      color: transparent;
+      padding: 0;
     }
 
     .subtitle-overlay-box:hover {
@@ -718,6 +770,62 @@
       font-style: normal;
       font-display: swap;
     }
+    @font-face {
+      font-family: 'Plus Jakarta Sans ExtraBold';
+      src: url('/assets/fonts/PlusJakartaSans-ExtraBold.ttf') format('truetype');
+      font-weight: 800;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Plus Jakarta Sans';
+      src: url('/assets/fonts/PlusJakartaSans-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Inter Black';
+      src: url('/assets/fonts/Inter-Black.ttf') format('truetype');
+      font-weight: 900;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Playfair Display Black';
+      src: url('/assets/fonts/PlayfairDisplay-BlackItalic.ttf') format('truetype');
+      font-weight: 900;
+      font-style: italic;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Playfair Display';
+      src: url('/assets/fonts/PlayfairDisplay-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Outfit Medium';
+      src: url('/assets/fonts/Outfit-Medium.ttf') format('truetype');
+      font-weight: 500;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Urbanist Light';
+      src: url('/assets/fonts/Urbanist-Light.ttf') format('truetype');
+      font-weight: 300;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Kalam';
+      src: url('/assets/fonts/Kalam-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
 
     button:focus-visible,
     a:focus-visible,
@@ -752,42 +860,15 @@
       color: rgba(255, 255, 255, 0.88);
     }
 
-    .sub-style-luna-karaoke {
-      font-family: 'Poppins ExtraBold', sans-serif;
-      font-weight: 800;
-      text-transform: uppercase;
-      line-height: 1.15;
-      color: #FFFFFF;
-      text-shadow: 0 2px 6px #000000, 0 0 3px #000000, 0 4px 14px rgba(0, 0, 0, 0.88);
-    }
-    .sub-style-luna-karaoke .sub-word.is-active {
-      color: #FBBF24;
-      transform: scale(1.06);
-    }
-
-    .sub-style-luna-clean {
-      font-family: 'Poppins Bold', sans-serif;
-      font-weight: 700;
-      line-height: 1.22;
-      color: #FFFFFF;
-      text-shadow: 0 2px 6px #0A0A0A, 0 1px 3px rgba(0, 0, 0, 0.9);
-    }
-    .sub-style-luna-clean .sub-word.is-active {
-      color: #34D399;
-    }
-
-    .sub-style-luna-focus {
-      font-family: 'Anton', sans-serif;
-      font-weight: 400;
-      text-transform: uppercase;
-      letter-spacing: 0.02em;
-      line-height: 1.05;
-      color: #FFFFFF;
-      text-shadow: 0 2px 7px #000000, 0 0 4px #000000, 0 5px 16px rgba(0, 0, 0, 0.92);
-    }
-    .sub-style-luna-focus .sub-word.is-active {
-      color: #FFFFFF;
-    }
+    .sub-f-jakarta-eb { font-family: 'Plus Jakarta Sans ExtraBold', sans-serif; font-weight: 800; font-style: normal; }
+    .sub-f-jakarta-b  { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 700; font-style: normal; }
+    .sub-f-inter-blk  { font-family: 'Inter Black', sans-serif; font-weight: 900; font-style: normal; }
+    .sub-f-playfair-blk-i { font-family: 'Playfair Display Black', serif; font-weight: 900; font-style: italic; }
+    .sub-f-playfair-b { font-family: 'Playfair Display', serif; font-weight: 700; font-style: normal; }
+    .sub-f-outfit-m   { font-family: 'Outfit Medium', sans-serif; font-weight: 500; font-style: normal; }
+    .sub-f-urbanist-l { font-family: 'Urbanist Light', sans-serif; font-weight: 300; font-style: normal; }
+    .sub-f-kalam-b    { font-family: 'Kalam', cursive; font-weight: 700; font-style: normal; }
+    .sub-f-anton      { font-family: 'Anton', sans-serif; font-weight: 400; font-style: normal; }
 
     .panel-scroll::-webkit-scrollbar { width: 4px; }
     .panel-scroll::-webkit-scrollbar-track { background: transparent; }
@@ -1612,6 +1693,7 @@
         </div>
         <div id="snapGuideV" class="snap-guide snap-guide-v" aria-hidden="true"></div>
         <div id="snapGuideH" class="snap-guide snap-guide-h" aria-hidden="true"></div>
+        <div id="subtitleStageLayer" class="subtitle-stage-layer hidden" aria-hidden="true"></div>
         <div id="subtitleOverlay" class="subtitle-overlay-box hidden"></div>
       </div>
 
@@ -1688,7 +1770,7 @@
               <span class="studio-switch-knob" aria-hidden="true"></span>
             </button>
           </div>
-          <div id="subStyleGrid" class="grid grid-cols-2 gap-1.5"></div>
+          <div id="subStyleGrid" class="grid grid-cols-3 gap-1.5"></div>
           <div id="burnedCaptionsNotice" class="hidden rounded-xl border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-snug text-amber-200/90">
             This video already has embedded captions. Keep Style turned off to avoid overlapping subtitles.
           </div>

@@ -26,7 +26,7 @@ Dependencies are installed from `requirements.txt` under their own licenses, and
 
 `luna/clipper/models/face_detection_yunet_2023mar.onnx` is the YuNet face detection model from [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), distributed under the MIT License. Luna uses it locally with OpenCV `FaceDetectorYN` for vertical reframe face tracking.
 
-`luna/assets/fonts/` bundles six static display and sans-serif font files (`Anton-Regular.ttf`, `BebasNeue-Regular.ttf`, `Montserrat-Regular.ttf`, `Montserrat-Bold.ttf`, `Poppins-Bold.ttf`, `Poppins-ExtraBold.ttf`) from [Google Fonts](https://github.com/google/fonts), distributed under the SIL Open Font License 1.1 (`OFL-1.1`). Luna passes this directory to FFmpeg `libass` (`fontsdir`) for consistent Studio subtitle rendering across platforms.
+`luna/assets/fonts/` bundles fourteen static display, serif, sans-serif, and handwritten font files (`Anton-Regular.ttf`, `BebasNeue-Regular.ttf`, `Inter-Black.ttf`, `Kalam-Bold.ttf`, `Montserrat-Bold.ttf`, `Montserrat-Regular.ttf`, `Outfit-Medium.ttf`, `PlayfairDisplay-BlackItalic.ttf`, `PlayfairDisplay-Bold.ttf`, `PlusJakartaSans-Bold.ttf`, `PlusJakartaSans-ExtraBold.ttf`, `Poppins-Bold.ttf`, `Poppins-ExtraBold.ttf`, `Urbanist-Light.ttf`) from [Google Fonts](https://github.com/google/fonts), distributed under the SIL Open Font License 1.1 (`OFL-1.1`). Luna passes this directory to FFmpeg `libass` (`fontsdir`) for consistent Studio subtitle rendering across platforms.
 
 ## UI, agent skills, and frontend libraries
 

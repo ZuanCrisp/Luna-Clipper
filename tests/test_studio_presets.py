@@ -10,7 +10,7 @@ from luna import storage_manager, studio_presets, vault_service
 from luna.app import app
 
 SUBTITLE_LOOK = {
-    "subStyle": "luna-karaoke", "subSize": "custom", "customScale": 130,
+    "subStyle": "spotlight", "subSize": "custom", "customScale": 130,
     "subPos": "custom", "posX": 40, "posY": 60,
 }
 VIDEO_LOOK = {
@@ -63,7 +63,7 @@ class TestStudioPresets(unittest.TestCase):
         first = self._save("Podcast").json()["preset"]
         changed = {**SUBTITLE_LOOK, "subStyle": "selene"}
         self.assertEqual(self._save(" podcast ", settings=changed).status_code, 409)
-        self.assertEqual(self._list()[0]["settings"]["subStyle"], "luna-karaoke")
+        self.assertEqual(self._list()[0]["settings"]["subStyle"], "spotlight")
 
         replaced = self._save("podcast", settings=changed, replace=True)
         self.assertEqual(replaced.status_code, 200)

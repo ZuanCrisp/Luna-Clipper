@@ -29,13 +29,20 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote
 
-from . import ffmpeg_setup, storage_manager, vault_service
+from . import ffmpeg_setup, storage_manager, subtitle_styles, vault_service
+from .subtitle_styles import (
+    STUDIO_FONTS_DIR,
+    STUDIO_SUB_PRESETS,
+    SubtitleFilterBundle,
+    build_subtitle_filter_bundle,
+    get_studio_sub_presets,
+    resolve_sub_style,
+)
 
 STUDIO_STATE_FILE = "studio_state.json"
 STUDIO_ASSETS_DIR = "studio_assets"
 STUDIO_EXPORTS_DIR = "studio_exports"
 STUDIO_CACHE_DIR = "studio_cache"
-STUDIO_FONTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts")
 ALLOWED_AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".webm"}
 VIDEO_FILE_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi"}
 ALLOWED_CROP_RATIOS = {"original", "16:9", "9:16", "1:1", "3:4"}
@@ -48,78 +55,6 @@ TRANSLATE_TARGET_LANGUAGES = {
     "ja": "Japanese",
     "ko": "Korean",
 }
-STUDIO_SUB_PRESETS: Dict[str, Dict[str, Any]] = {
-    "selene": {
-        "id": "selene",
-        "label": "Selene Classic",
-        "font_family": "Montserrat",
-        "color": "#FFFFFF",
-        "highlight_color": "#FFFFFF",
-        "outline_color": "#000000",
-        "outline_px": 2,
-        "box": False,
-        "uppercase": False,
-        "words_per_line": 4,
-        "font_scale": 0.034,
-    },
-    "luna-karaoke": {
-        "id": "luna-karaoke",
-        "label": "Amber Karaoke",
-        "font_family": "Poppins ExtraBold",
-        "color": "#FFFFFF",
-        "highlight_color": "#FBBF24",
-        "outline_color": "#000000",
-        "outline_px": 5,
-        "box": False,
-        "uppercase": True,
-        "words_per_line": 3,
-        "font_scale": 0.044,
-    },
-    "luna-clean": {
-        "id": "luna-clean",
-        "label": "Crisp Clean",
-        "font_family": "Poppins Bold",
-        "color": "#FFFFFF",
-        "highlight_color": "#34D399",
-        "outline_color": "#0A0A0A",
-        "outline_px": 4,
-        "box": False,
-        "uppercase": False,
-        "words_per_line": 4,
-        "font_scale": 0.038,
-    },
-    "luna-focus": {
-        "id": "luna-focus",
-        "label": "Word Focus",
-        "font_family": "Anton",
-        "color": "#FFFFFF",
-        "highlight_color": "#FFFFFF",
-        "outline_color": "#000000",
-        "outline_px": 6,
-        "box": False,
-        "uppercase": True,
-        "words_per_line": 1,
-        "font_scale": 0.054,
-    },
-}
-
-
-def get_studio_sub_presets() -> List[Dict[str, Any]]:
-    """Return available subtitle preset descriptors for Studio UI."""
-    return [
-        {
-            "id": p["id"],
-            "label": p["label"],
-            "fontFamily": p["font_family"],
-            "color": p["color"],
-            "highlightColor": p["highlight_color"],
-            "box": p["box"],
-            "uppercase": p["uppercase"],
-            "wordsPerLine": p["words_per_line"],
-            "defaultY": float(p.get("default_y", 78.0)),
-        }
-        for p in STUDIO_SUB_PRESETS.values()
-    ]
 MAX_AUDIO_BYTES = 60 * 1024 * 1024  # 60 MB
 MAX_VIDEO_EXTRACT_BYTES = 250 * 1024 * 1024  # 250 MB for extracting audio from video files
 
@@ -1449,7 +1384,7 @@ def load_studio_project(project_id: str) -> Optional[Dict[str, Any]]:
         "clips": clips,
         "subPresets": get_studio_sub_presets(),
         "ui": {
-            "subStyle": saved.get("subStyle", "none"),
+            "subStyle": resolve_sub_style(saved.get("subStyle"), default="none"),
             "subSize": saved.get("subSize", "medium"),
             "customScale": max(45, min(200, int(saved.get("customScale", 100)))),
             "subPos": saved.get("subPos", "bottom"),
@@ -1530,7 +1465,7 @@ def save_studio_state(project_id: str, payload: Dict[str, Any]) -> Optional[Dict
         clean_clips.append(clip_doc)
 
     state_doc = {
-        "subStyle": str(payload.get("subStyle") or "none"),
+        "subStyle": resolve_sub_style(payload.get("subStyle"), default="none"),
         "subSize": str(payload.get("subSize") or "medium"),
         "customScale": max(45, min(200, _safe_int(payload.get("customScale"), 100))),
         "subPos": str(payload.get("subPos") or "bottom"),
@@ -1741,7 +1676,8 @@ def _build_selene_ass(
     pos_x_pct: float,
     pos_y_pct: float,
 ) -> str:
-    font_px = max(14, int(round(height * 0.034 * size_scale)))
+    font_px = max(14, int(round(height * 0.0531 * size_scale)))
+    shadow_px = max(1.2, round(height * 0.0014 * size_scale, 1))
     pos_x = int(round((pos_x_pct / 100.0) * width))
     pos_y = int(round((pos_y_pct / 100.0) * height))
 
@@ -1756,7 +1692,7 @@ def _build_selene_ass(
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-            f"Style: Selene,Montserrat,{font_px},&H00FFFFFF,&H00FFFFFF,&H70000000,&H90000000,0,0,0,0,100,100,-0.4,0,1,1.2,2.2,5,36,36,24,1",
+            f"Style: Selene,Montserrat,{font_px},&H00FFFFFF,&H00FFFFFF,&H00000000,&H88000000,0,0,0,0,100,100,-0.4,0,1,0,{shadow_px:.1f},5,36,36,24,1",
             "",
             "[Events]",
             "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -1785,7 +1721,7 @@ def _build_selene_ass(
         lines = _split_two_balanced_lines(str(q.get("text") or ""))
         if not lines:
             continue
-        pos_tag = rf"{{\an5\pos({pos_x},{pos_y})}}"
+        pos_tag = rf"{{\an5\pos({pos_x},{pos_y})\bord0\blur0.4}}"
         if len(lines) == 1:
             txt = rf"{pos_tag}{{\b1}}{_escape_ass_text(lines[0])}"
             events.append(f"Dialogue: 0,{_ass_timestamp(rel_start)},{_ass_timestamp(rel_end)},Selene,,0,0,0,,{txt}")
@@ -1807,21 +1743,6 @@ def _build_selene_ass(
             events.append(f"Dialogue: 0,{_ass_timestamp(mid)},{_ass_timestamp(rel_end)},Selene,,0,0,0,,{t2}")
 
     return header + "\n" + "\n".join(events) + "\n"
-
-
-def _ass_color_hex(hex_color: str) -> str:
-    h = str(hex_color or "#FFFFFF").strip().lstrip("#")
-    if len(h) != 6 or not all(ch in "0123456789aAbBcCdDeEfF" for ch in h):
-        h = "FFFFFF"
-    return f"&H00{h[4:6]}{h[2:4]}{h[0:2]}".upper()
-
-
-def _ass_inline_color_hex(hex_color: str) -> str:
-    """Return 6-hex BGR color (&HBBGGRR&) required by inline ASS \\c overrides."""
-    h = str(hex_color or "#FFFFFF").strip().lstrip("#")
-    if len(h) != 6 or not all(ch in "0123456789aAbBcCdDeEfF" for ch in h):
-        h = "FFFFFF"
-    return f"&H{h[4:6]}{h[2:4]}{h[0:2]}&".upper()
 
 
 def _cue_resolved_words(
@@ -1875,106 +1796,6 @@ def _cue_resolved_words(
     return out
 
 
-def _group_karaoke_words(words: List[Dict[str, Any]], max_words: int) -> List[List[Dict[str, Any]]]:
-    groups: List[List[Dict[str, Any]]] = []
-    cur: List[Dict[str, Any]] = []
-    limit = max(1, int(max_words or 3))
-    for idx, w in enumerate(words):
-        cur.append(w)
-        nxt = words[idx + 1] if idx + 1 < len(words) else None
-        gap = (nxt["start"] - w["end"]) if nxt else 99.0
-        brk = (
-            len(cur) >= limit
-            or bool(re.search(r"[.,?!;:]$", w["text"]))
-            or gap > 0.45
-            or nxt is None
-        )
-        if brk:
-            groups.append(cur)
-            cur = []
-    return groups
-
-
-def _build_karaoke_ass(
-    cues: List[Dict[str, Any]],
-    trim_start: float,
-    trim_end: float,
-    width: int,
-    height: int,
-    size_scale: float,
-    pos_x_pct: float,
-    pos_y_pct: float,
-    preset: Dict[str, Any],
-    words: Optional[List[Dict[str, Any]]] = None,
-) -> str:
-    """Build non-overlapping word-by-word animated highlight ASS script for a Luna Studio preset."""
-    scale_base = height * float(preset.get("font_scale", 0.042)) * size_scale
-    if width > height:
-        scale_base = height * float(preset.get("font_scale", 0.042)) * 1.15 * size_scale
-    font_px = max(16, int(round(scale_base)))
-    outline_px = max(1, int(round(float(preset.get("outline_px", 5)) * (height / 1920.0) * size_scale)))
-    pos_x = int(round((pos_x_pct / 100.0) * width))
-    pos_y = int(round((pos_y_pct / 100.0) * height))
-
-    base_ass = _ass_color_hex(preset.get("color", "#FFFFFF"))
-    base_inline = _ass_inline_color_hex(preset.get("color", "#FFFFFF"))
-    hi_inline = _ass_inline_color_hex(preset.get("highlight_color", "#FBBF24"))
-    out_ass = _ass_color_hex(preset.get("outline_color", "#000000"))
-    font_name = str(preset.get("font_family") or "Poppins ExtraBold")
-    is_box = bool(preset.get("box", False))
-    border_style = 3 if is_box else 1
-    shadow_val = 0 if is_box else max(1, outline_px // 2)
-
-    header = "\n".join(
-        [
-            "[Script Info]",
-            "ScriptType: v4.00+",
-            f"PlayResX: {width}",
-            f"PlayResY: {height}",
-            "WrapStyle: 2",
-            "ScaledBorderAndShadow: yes",
-            "",
-            "[V4+ Styles]",
-            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-            f"Style: LunaK,{font_name},{font_px},{base_ass},{base_ass},{out_ass},&H90000000,0,0,0,0,100,100,0,0,{border_style},{outline_px},{shadow_val},5,36,36,24,1",
-            "",
-            "[Events]",
-            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-        ]
-    )
-
-    resolved_words = _cue_resolved_words(cues, words, trim_start, trim_end)
-    groups = _group_karaoke_words(resolved_words, int(preset.get("words_per_line", 3)))
-    span = max(0.2, trim_end - trim_start)
-    is_upper = bool(preset.get("uppercase", False))
-    pos_tag = rf"{{\an5\pos({pos_x},{pos_y})}}"
-
-    events: List[str] = []
-    last_ev_end = 0.0
-    for gi, grp in enumerate(groups):
-        nxt_grp_s = groups[gi + 1][0]["start"] if gi + 1 < len(groups) else span
-        hold_end = min(nxt_grp_s, grp[-1]["end"] + 0.35, span)
-        for wi, w in enumerate(grp):
-            ev_s = max(last_ev_end, float(w["start"]))
-            ev_e = grp[wi + 1]["start"] if wi + 1 < len(grp) else hold_end
-            if ev_e <= ev_s + 0.02:
-                continue
-            last_ev_end = ev_e
-            tokens: List[str] = []
-            for k, item in enumerate(grp):
-                raw_tok = item["text"].upper() if is_upper else item["text"]
-                esc = _escape_ass_text(raw_tok)
-                if k == wi:
-                    tokens.append(rf"{{\c{hi_inline}}}{esc}{{\c{base_inline}}}")
-                else:
-                    tokens.append(esc)
-            events.append(
-                f"Dialogue: 0,{_ass_timestamp(ev_s)},{_ass_timestamp(ev_e)},LunaK,,0,0,0,,{pos_tag}{' '.join(tokens)}"
-            )
-
-    return header + "\n" + "\n".join(events) + "\n"
-
-
 def _build_studio_ass(
     cues: List[Dict[str, Any]],
     trim_start: float,
@@ -1987,13 +1808,14 @@ def _build_studio_ass(
     sub_style: str = "selene",
     words: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
-    """Dispatch Selene classic or Luna word-highlight karaoke ASS builder."""
-    style_key = str(sub_style or "selene").strip().lower()
-    if style_key == "selene" or style_key not in STUDIO_SUB_PRESETS:
+    """Dispatch Selene classic or v3.4.0 editorial subtitle ASS builder."""
+    style_key = resolve_sub_style(sub_style, default="selene")
+    if style_key in ("selene", "none"):
         return _build_selene_ass(cues, trim_start, trim_end, width, height, size_scale, pos_x_pct, pos_y_pct)
-    return _build_karaoke_ass(
-        cues, trim_start, trim_end, width, height, size_scale, pos_x_pct, pos_y_pct,
-        STUDIO_SUB_PRESETS[style_key], words=words,
+    resolved_words = _cue_resolved_words(cues, words, trim_start, trim_end)
+    span = max(0.2, trim_end - trim_start)
+    return subtitle_styles.build_studio_ass(
+        style_key, resolved_words, span, width, height, size_scale, pos_x_pct, pos_y_pct
     )
 
 
@@ -2010,7 +1832,7 @@ def _prepare_ai_clip_ass_filter(
     words: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[Optional[str], Optional[str]]:
     """Write temporary ASS file and build FFmpeg ass=filename=...:fontsdir=... filter value."""
-    style_key = str(sub_style or "none").strip().lower()
+    style_key = resolve_sub_style(sub_style, default="none")
     if style_key == "none" or not cues:
         return None, None
     ass_content = _build_studio_ass(
@@ -3956,28 +3778,7 @@ def export_studio_clip(
     clip_span = max(0.5, trim_end - trim_start)
 
     muted = bool(edit_payload.get("muted", False))
-    sub_style = str(edit_payload.get("subStyle") or "none")
-    sub_size = str(edit_payload.get("subSize") or "medium")
-    custom_scale = max(45, min(200, int(edit_payload.get("customScale", 100))))
-    if sub_size == "small":
-        size_scale = 0.8
-    elif sub_size == "large":
-        size_scale = 1.24
-    elif sub_size == "custom":
-        size_scale = custom_scale / 100.0
-    else:
-        size_scale = 1.0
-
-    sub_pos = str(edit_payload.get("subPos") or "bottom")
-    pos_x = 50.0
-    pos_y = 78.0
-    if sub_pos == "top":
-        pos_y = 18.0
-    elif sub_pos == "middle":
-        pos_y = 50.0
-    elif sub_pos == "custom":
-        pos_x = max(15.0, min(85.0, float(edit_payload.get("posX", 50.0))))
-        pos_y = max(10.0, min(92.0, float(edit_payload.get("posY", 78.0))))
+    sub_style, size_scale, pos_x, pos_y = _resolve_studio_subtitle_metrics(edit_payload)
 
     cues = edit_payload.get("cues") if isinstance(edit_payload.get("cues"), list) else []
     words = edit_payload.get("words") if isinstance(edit_payload.get("words"), list) else None
@@ -4004,6 +3805,7 @@ def export_studio_clip(
         "ai_clip",
         src_path,
         {
+            "sub_engine": "v340_v5_60fps",
             "trim_start": round(trim_start, 3),
             "trim_end": round(trim_end, 3),
             "muted": muted,
@@ -4025,19 +3827,19 @@ def export_studio_clip(
             progress_cb(99)
         return out_path, download_name, None
 
-    ass_tmp: Optional[str] = None
+    sub_bundle: Optional[SubtitleFilterBundle] = None
     try:
-        vf_parts: List[str] = []
-        ass_filt, ass_tmp = _prepare_ai_clip_ass_filter(
-            cues, trim_start, trim_end, width, height, size_scale, pos_x, pos_y, sub_style, words=words
+        sub_bundle = build_subtitle_filter_bundle(
+            cues, trim_start, trim_end, width, height, size_scale, pos_x, pos_y, sub_style,
+            words=words,
+            selene_builder=_build_selene_ass,
+            resolve_words_fn=_cue_resolved_words,
         )
-        if ass_filt:
-            vf_parts.append("setpts=PTS-STARTPTS")
-            vf_parts.append(ass_filt)
-        if (width <= 0) or (height <= 0) or (width % 2 != 0) or (height % 2 != 0):
+        vf_parts: List[str] = list(sub_bundle.vf_filters)
+        if not sub_bundle.needs_complex_graph and sub_bundle.even_scale:
             vf_parts.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
 
-        hwaccel_args = _get_hwaccel_input_args()
+        hwaccel_args = [] if sub_bundle.needs_complex_graph else _get_hwaccel_input_args()
         enc_args = _get_fast_h264_encoder_args()
 
         tmp_out = os.path.join(exports_dir, f"{stem}_studio.{uuid.uuid4().hex[:8]}.tmp.mp4")
@@ -4053,27 +3855,40 @@ def export_studio_clip(
 
         def _build_ai_clip_cmd(use_hw_decode: bool, video_enc_args: List[str]) -> List[str]:
             cmd_built: List[str] = ["ffmpeg", "-y"]
-            if use_hw_decode:
+            if use_hw_decode and not sub_bundle.needs_complex_graph:
                 cmd_built += hwaccel_args
             cmd_built += ["-ss", f"{trim_start:.3f}", "-t", f"{clip_span:.3f}", "-i", src_path]
             if music_path:
                 cmd_built += ["-stream_loop", "-1", "-ss", f"{music_slice_start:.3f}", "-t", f"{clip_span:.3f}", "-i", music_path]
 
-            if music_path:
+            if sub_bundle.needs_complex_graph or music_path:
                 fc_parts: List[str] = []
-                if vf_parts:
+                if sub_bundle.needs_complex_graph:
+                    pre_chain = ["setpts=PTS-STARTPTS"]
+                    if sub_bundle.target_fps:
+                        pre_chain.append(f"fps={sub_bundle.target_fps}")
+                    fc_parts.append(sub_bundle.build_complex_video_chain("[0:v:0]", "[vout]", pre_chain))
+                    v_map = "[vout]"
+                elif vf_parts:
                     fc_parts.append(f"[0:v:0]{','.join(vf_parts)}[vout]")
                     v_map = "[vout]"
                 else:
                     v_map = "0:v:0"
 
-                if muted or not src_has_audio:
-                    fc_parts.append(f"[1:a]volume={music_vol:.3f}[aout]")
+                if music_path:
+                    if muted or not src_has_audio:
+                        fc_parts.append(f"[1:a]volume={music_vol:.3f}[aout]")
+                    else:
+                        fc_parts.append(
+                            f"[0:a]volume=1.0[a0];[1:a]volume={music_vol:.3f}[a1];[a0][a1]amix=inputs=2:duration=first:dropout_transition=0[aout]"
+                        )
+                    cmd_built += ["-filter_complex", ";".join(fc_parts), "-map", v_map, "-map", "[aout]"]
                 else:
-                    fc_parts.append(
-                        f"[0:a]volume=1.0[a0];[1:a]volume={music_vol:.3f}[a1];[a0][a1]amix=inputs=2:duration=first:dropout_transition=0[aout]"
-                    )
-                cmd_built += ["-filter_complex", ";".join(fc_parts), "-map", v_map, "-map", "[aout]"]
+                    cmd_built += ["-filter_complex", ";".join(fc_parts), "-map", v_map]
+                    if muted:
+                        cmd_built += ["-an"]
+                    else:
+                        cmd_built += ["-map", "0:a?"]
             else:
                 if vf_parts:
                     cmd_built += ["-vf", ",".join(vf_parts)]
@@ -4136,27 +3951,25 @@ def export_studio_clip(
             return None, None, "Could not finalize rendered clip"
         return out_path, download_name, None
     finally:
-        if ass_tmp and os.path.exists(ass_tmp):
-            try:
-                os.remove(ass_tmp)
-            except OSError:
-                pass
+        if sub_bundle is not None:
+            sub_bundle.cleanup()
 
 
 def _resolve_studio_subtitle_metrics(payload: Dict[str, Any]) -> Tuple[str, float, float, float]:
-    sub_style = str(payload.get("subStyle") or "selene").strip().lower()
+    sub_style = resolve_sub_style(payload.get("subStyle"), default="none")
     sub_size = str(payload.get("subSize") or "medium").strip().lower()
     custom_scale = max(45, min(200, _safe_int(payload.get("customScale"), 100)))
     size_scale = 0.8 if sub_size == "small" else (1.24 if sub_size == "large" else (custom_scale / 100.0 if sub_size == "custom" else 1.0))
     sub_pos = str(payload.get("subPos") or "bottom").strip().lower()
-    pos_x, pos_y = 50.0, 78.0
+    default_y = float(STUDIO_SUB_PRESETS.get(sub_style, {}).get("default_y", 78.0))
+    pos_x, pos_y = 50.0, default_y
     if sub_pos == "top":
-        pos_y = 18.0
+        pos_y = 18.0 if sub_style == "selene" else 20.0
     elif sub_pos == "middle":
         pos_y = 50.0
     elif sub_pos == "custom":
         pos_x = max(15.0, min(85.0, _safe_float(payload.get("posX"), 50.0)))
-        pos_y = max(10.0, min(92.0, _safe_float(payload.get("posY"), 78.0)))
+        pos_y = max(10.0, min(92.0, _safe_float(payload.get("posY"), default_y)))
     return sub_style, size_scale, pos_x, pos_y
 
 
@@ -4201,18 +4014,16 @@ def render_studio_preview_frame(
     if payload.get("color"):
         vf_parts.extend(_build_color_filters(_sanitize_color(payload.get("color"))))
 
-    ass_tmp: Optional[str] = None
+    sub_bundle: Optional[SubtitleFilterBundle] = None
     try:
         rel_pts_offset = max(0.0, ts - trim_start)
-        ass_filt, ass_tmp = _prepare_ai_clip_ass_filter(
-            cues, trim_start, trim_end, cw, ch, size_scale, pos_x, pos_y, sub_style, words=words
+        sub_bundle = build_subtitle_filter_bundle(
+            cues, trim_start, trim_end, cw, ch, size_scale, pos_x, pos_y, sub_style,
+            words=words,
+            selene_builder=_build_selene_ass,
+            resolve_words_fn=_cue_resolved_words,
+            pts_offset=rel_pts_offset,
         )
-        if ass_filt:
-            # Shift PTS to clip-relative time so libass evaluates the exact timestamp matching preview playhead
-            vf_parts.append(f"setpts=PTS-STARTPTS+{rel_pts_offset:.6f}/TB")
-            vf_parts.append(ass_filt)
-        if not vf_parts:
-            vf_parts.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
 
         # Two-step seek lands on the exact target frame instead of snapping to a distant keyframe
         if ts > 2.0:
@@ -4220,15 +4031,32 @@ def render_studio_preview_frame(
         else:
             seek_args = ["-i", src_path, "-ss", f"{ts:.3f}"]
 
-        cmd = [
-            "ffmpeg", "-y", "-v", "error",
-            *seek_args,
-            "-vf", ",".join(vf_parts),
-            "-frames:v", "1",
-            "-q:v", "2",
-            "-f", "image2",
-            "pipe:1",
-        ]
+        if sub_bundle.needs_complex_graph:
+            pre_chain = vf_parts + [f"setpts=PTS-STARTPTS+{rel_pts_offset:.6f}/TB"]
+            fc = sub_bundle.build_complex_video_chain("[0:v:0]", "[vout]", pre_chain)
+            cmd = [
+                "ffmpeg", "-y", "-v", "error",
+                *seek_args,
+                "-filter_complex", fc,
+                "-map", "[vout]",
+                "-frames:v", "1",
+                "-q:v", "2",
+                "-f", "image2",
+                "pipe:1",
+            ]
+        else:
+            vf_parts.extend(sub_bundle.vf_filters)
+            if not vf_parts:
+                vf_parts.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+            cmd = [
+                "ffmpeg", "-y", "-v", "error",
+                *seek_args,
+                "-vf", ",".join(vf_parts),
+                "-frames:v", "1",
+                "-q:v", "2",
+                "-f", "image2",
+                "pipe:1",
+            ]
         res = subprocess.run(cmd, capture_output=True, timeout=15)
         if res.returncode != 0 or not res.stdout:
             raw_err = (res.stderr or b"").decode("utf-8", errors="replace").strip()
@@ -4240,11 +4068,8 @@ def render_studio_preview_frame(
     except subprocess.TimeoutExpired:
         return None, "Preview frame render timed out"
     finally:
-        if ass_tmp and os.path.exists(ass_tmp):
-            try:
-                os.remove(ass_tmp)
-            except OSError:
-                pass
+        if sub_bundle is not None:
+            sub_bundle.cleanup()
 
 
 def _rebalance_translated_words(cues: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -4417,35 +4242,49 @@ def export_studio_batch(
             vf_parts.append(f"scale={target_w}:{target_h}:flags=lanczos,setsar=1")
             out_w, out_h = target_w, target_h
 
-        ass_tmp: Optional[str] = None
+        sub_bundle: Optional[SubtitleFilterBundle] = None
         try:
-            ass_filt, ass_tmp = _prepare_ai_clip_ass_filter(
-                cues, trim_start, trim_end, out_w, out_h, size_scale, pos_x, pos_y, sub_style, words=words
+            sub_bundle = build_subtitle_filter_bundle(
+                cues, trim_start, trim_end, out_w, out_h, size_scale, pos_x, pos_y, sub_style,
+                words=words,
+                selene_builder=_build_selene_ass,
+                resolve_words_fn=_cue_resolved_words,
             )
-            if ass_filt:
-                vf_parts.append("setpts=PTS-STARTPTS")
-                vf_parts.append(ass_filt)
-            if (out_w % 2 != 0) or (out_h % 2 != 0):
+            pre_vf = list(vf_parts)
+            vf_parts.extend(sub_bundle.vf_filters)
+            if not sub_bundle.needs_complex_graph and ((out_w % 2 != 0) or (out_h % 2 != 0)):
                 vf_parts.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
 
             def _make_cmd(v_args: List[str]) -> List[str]:
                 cmd = ["ffmpeg", "-y", "-ss", f"{trim_start:.3f}", "-t", f"{clip_span:.3f}", "-i", src_path]
                 if music_path:
                     cmd += ["-stream_loop", "-1", "-ss", f"{music_slice_start:.3f}", "-t", f"{clip_span:.3f}", "-i", music_path]
+                if sub_bundle.needs_complex_graph or music_path:
                     fc_parts: List[str] = []
-                    if vf_parts:
+                    if sub_bundle.needs_complex_graph:
+                        pre_chain = pre_vf + ["setpts=PTS-STARTPTS"]
+                        if sub_bundle.target_fps:
+                            pre_chain.append(f"fps={sub_bundle.target_fps}")
+                        fc_parts.append(
+                            sub_bundle.build_complex_video_chain("[0:v:0]", "[vout]", pre_chain)
+                        )
+                        v_map = "[vout]"
+                    elif vf_parts:
                         fc_parts.append(f"[0:v:0]{','.join(vf_parts)}[vout]")
                         v_map = "[vout]"
                     else:
                         v_map = "0:v:0"
-                    if muted or not src_has_audio:
-                        fc_parts.append(f"[1:a]volume={music_vol:.3f}[aout]")
+                    if music_path:
+                        if muted or not src_has_audio:
+                            fc_parts.append(f"[1:a]volume={music_vol:.3f}[aout]")
+                        else:
+                            fc_parts.append(
+                                f"[0:a]volume=1.0[a0];[1:a]volume={music_vol:.3f}[a1];"
+                                f"[a0][a1]amix=inputs=2:duration=first:dropout_transition=0[aout]"
+                            )
+                        cmd += ["-filter_complex", ";".join(fc_parts), "-map", v_map, "-map", "[aout]"]
                     else:
-                        fc_parts.append(
-                            f"[0:a]volume=1.0[a0];[1:a]volume={music_vol:.3f}[a1];"
-                            f"[a0][a1]amix=inputs=2:duration=first:dropout_transition=0[aout]"
-                        )
-                    cmd += ["-filter_complex", ";".join(fc_parts), "-map", v_map, "-map", "[aout]"]
+                        cmd += ["-filter_complex", ";".join(fc_parts), "-map", v_map] + (["-an"] if muted else ["-map", "0:a?"])
                 else:
                     if vf_parts:
                         cmd += ["-vf", ",".join(vf_parts)]
@@ -4481,11 +4320,8 @@ def export_studio_batch(
                 "height": out_h,
             })
         finally:
-            if ass_tmp and os.path.exists(ass_tmp):
-                try:
-                    os.remove(ass_tmp)
-                except OSError:
-                    pass
+            if sub_bundle is not None:
+                sub_bundle.cleanup()
             if os.path.isfile(tmp_out):
                 try:
                     os.remove(tmp_out)

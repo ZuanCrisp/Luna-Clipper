@@ -126,7 +126,7 @@ class BrowserErgonomicsTest(unittest.TestCase):
         studio_tab.click()
         expect(page.locator("#tab-studio")).to_be_visible(timeout=20000)
         guide_text = page.locator("#tab-studio").inner_text()
-        self.assertIn("4 subtitle styles", guide_text)
+        self.assertIn("9 subtitle styles", guide_text)
         self.assertNotIn("Pill Box", guide_text)
         self.assertNotIn("Condensed Impact", guide_text)
         self.assertEqual(self.errors, [])

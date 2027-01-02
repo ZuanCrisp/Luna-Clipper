@@ -704,7 +704,7 @@ class TestFrontendVaultUI(unittest.TestCase):
 
         root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         count = len(studio_service.STUDIO_SUB_PRESETS)
-        self.assertEqual(count, 4)
+        self.assertEqual(count, 9)
 
         with open(os.path.join(root, "README.md"), encoding="utf-8") as fh:
             readme_text = fh.read()

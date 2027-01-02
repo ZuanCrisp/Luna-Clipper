@@ -337,17 +337,38 @@ class TestStudioKaraokePreviewTranslateBatch(unittest.TestCase):
             "Poppins-ExtraBold.ttf",
             "Montserrat-Regular.ttf",
             "Montserrat-Bold.ttf",
+            "PlusJakartaSans-ExtraBold.ttf",
+            "PlusJakartaSans-Bold.ttf",
+            "Inter-Black.ttf",
+            "PlayfairDisplay-BlackItalic.ttf",
+            "PlayfairDisplay-Bold.ttf",
+            "Outfit-Medium.ttf",
+            "Urbanist-Light.ttf",
+            "Kalam-Bold.ttf",
         ):
             fp = os.path.join(fonts_dir, font_name)
             self.assertTrue(os.path.isfile(fp), f"Missing font {font_name}")
             self.assertGreater(os.path.getsize(fp), 20_000)
 
-        for key in ("selene", "luna-karaoke", "luna-clean", "luna-focus"):
+        for key in (
+            "selene",
+            "spotlight",
+            "stacked",
+            "punch",
+            "emerald",
+            "editorial",
+            "headline",
+            "invert",
+            "marker",
+        ):
             self.assertIn(key, studio_service.STUDIO_SUB_PRESETS)
-        for removed in ("luna-box", "luna-punch"):
+        for removed in ("luna-box", "luna-punch", "luna-karaoke", "luna-clean", "luna-focus"):
             self.assertNotIn(removed, studio_service.STUDIO_SUB_PRESETS)
-        self.assertEqual(studio_service.STUDIO_SUB_PRESETS["luna-clean"]["highlight_color"], "#34D399")
-        self.assertEqual(studio_service.STUDIO_SUB_PRESETS["luna-focus"]["highlight_color"], "#FFFFFF")
+        self.assertEqual(studio_service.resolve_sub_style("luna-karaoke"), "spotlight")
+        self.assertEqual(studio_service.resolve_sub_style("luna-clean"), "stacked")
+        self.assertEqual(studio_service.resolve_sub_style("luna-focus"), "headline")
+        self.assertEqual(studio_service.STUDIO_SUB_PRESETS["spotlight"]["highlight_color"], "#FFE800")
+        self.assertEqual(studio_service.STUDIO_SUB_PRESETS["headline"]["highlight_color"], "#FFFFFF")
 
     def test_karaoke_ass_word_highlights_and_fontsdir(self):
         cues = [{"start": 0.5, "end": 3.0, "text": "Hello Luna World"}]
@@ -360,11 +381,11 @@ class TestStudioKaraokePreviewTranslateBatch(unittest.TestCase):
         self.assertIn("Style: Selene", selene_ass)
         self.assertNotIn("{\\c&H", selene_ass)
 
-        karaoke_ass = studio_service._build_studio_ass(
-            cues, 0.0, 4.0, 1080, 1920, 1.0, 50.0, 78.0, "luna-karaoke", words=words
+        spotlight_ass = studio_service._build_studio_ass(
+            cues, 0.0, 4.0, 1080, 1920, 1.0, 50.0, 70.5, "luna-karaoke", words=words
         )
-        self.assertIn("Style: LunaK,Poppins ExtraBold", karaoke_ass)
-        self.assertIn("{\\c&H24BFFB&}", karaoke_ass)
+        self.assertIn("Style: L1,Plus Jakarta Sans ExtraBold", spotlight_ass)
+        self.assertIn("&H00E8FF&", spotlight_ass)
 
         # Fallback evenly distributes when edited cue text differs from original words
         edited_cues = [{"start": 0.5, "end": 3.0, "text": "Teks baru diedit"}]

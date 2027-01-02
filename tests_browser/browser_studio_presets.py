@@ -91,7 +91,7 @@ class BrowserStudioPresetsTest(unittest.TestCase):
     def test_subtitle_preset_is_reused_in_another_project(self):
         page = self.page
         self._open("clip-a")
-        page.click('.sub-style-card[data-style="luna-karaoke"]')
+        page.click('.sub-style-card[data-style="spotlight"]')
         page.click('.size-chip[data-size="large"]')
         page.click('.pos-chip[data-pos="top"]')
         self._open_presets()
@@ -107,7 +107,7 @@ class BrowserStudioPresetsTest(unittest.TestCase):
         self.assertEqual(saved.value.status, 200)
         expect(page.locator("#studioPresetMenu")).to_be_hidden()
         self.assertEqual(
-            page.evaluate("[state.subStyle, state.subSize, state.subPos]"), ["luna-karaoke", "large", "top"]
+            page.evaluate("[state.subStyle, state.subSize, state.subPos]"), ["spotlight", "large", "top"]
         )
         expect(page.locator('.size-chip[data-size="large"]')).to_have_class("flat-chip size-chip is-active")
 

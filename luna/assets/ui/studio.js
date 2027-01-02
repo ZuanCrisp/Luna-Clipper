@@ -6,20 +6,46 @@
 
 const PROJECT_ID = document.body?.dataset?.projectId || '';
 
+const LEGACY_SUB_STYLE_ALIASES = {
+  'luna-karaoke': 'spotlight',
+  'luna-clean': 'stacked',
+  'luna-focus': 'headline',
+};
+
 const SUBTITLE_PRESETS = [
   { id: 'none', name: 'Off' },
-  { id: 'selene', name: 'Selene', baseCqh: 3.4, maxChars: 34, twoLineWeight: true, defaultY: 78 },
-  { id: 'luna-karaoke', name: 'Amber', baseCqh: 4.4, wordsPerLine: 3, uppercase: true, defaultY: 78 },
-  { id: 'luna-clean', name: 'Clean', baseCqh: 3.8, wordsPerLine: 4, uppercase: false, defaultY: 78 },
-  { id: 'luna-focus', name: 'Focus', baseCqh: 5.4, wordsPerLine: 1, uppercase: true, defaultY: 78 },
+  { id: 'selene', name: 'Selene', baseCqh: 3.4, maxChars: 34, twoLineWeight: true, defaultY: 78.0 },
+  { id: 'spotlight', name: 'Spotlight', defaultY: 70.5 },
+  { id: 'stacked', name: 'Stacked', defaultY: 69.8 },
+  { id: 'punch', name: 'Punch', defaultY: 63.2 },
+  { id: 'emerald', name: 'Emerald', defaultY: 61.6 },
+  { id: 'editorial', name: 'Editorial', defaultY: 60.7 },
+  { id: 'headline', name: 'Headline', defaultY: 67.4 },
+  { id: 'invert', name: 'Invert', defaultY: 64.8 },
+  { id: 'marker', name: 'Marker', defaultY: 67.6 },
 ];
 
 const PRESET_CARD_PREVIEWS = {
-  selene: '<span style="display:flex;flex-direction:column;align-items:center;line-height:1.08;font-family:\'Montserrat\',sans-serif;"><span style="font-weight:400;font-size:9px;color:rgba(255,255,255,0.82);">Se</span><span style="font-weight:700;font-size:10px;color:#fff;">lene</span></span>',
-  'luna-karaoke': '<span style="font-family:\'Poppins ExtraBold\',sans-serif;font-weight:800;font-size:10px;text-transform:uppercase;color:#fff;text-shadow:0 1px 3px #000000;">GO <span style="color:#FBBF24;">NOW</span></span>',
-  'luna-clean': '<span style="font-family:\'Poppins Bold\',sans-serif;font-weight:700;font-size:10px;color:#FFFFFF;">Crisp <span style="color:#34D399;">Clean</span></span>',
-  'luna-focus': '<span style="font-family:\'Anton\',sans-serif;font-size:12px;letter-spacing:0.03em;color:#FFFFFF;text-shadow:0 1px 4px #000000;">FOCUS</span>',
+  selene: '<span style="display:flex;flex-direction:column;align-items:center;line-height:1.06;font-family:\'Montserrat\',sans-serif;"><span style="font-weight:400;font-size:8px;color:rgba(255,255,255,0.82);">Se</span><span style="font-weight:700;font-size:9px;color:#fff;">lene</span></span>',
+  spotlight: '<span style="display:flex;flex-direction:column;align-items:center;line-height:0.96;font-family:\'Plus Jakarta Sans ExtraBold\',sans-serif;font-weight:800;letter-spacing:-0.03em;"><span style="font-size:10px;color:#FFE800;">Spot</span><span style="font-size:8px;color:#FFFFFF;">light</span></span>',
+  stacked: '<span style="display:flex;flex-direction:column;align-items:center;line-height:0.95;font-family:\'Inter Black\',sans-serif;font-weight:900;letter-spacing:-0.03em;"><span style="font-size:9px;color:#D6D6D6;">stack</span><span style="font-size:9px;color:#FFFFFF;">ed</span></span>',
+  punch: '<span style="display:flex;flex-direction:column;align-items:center;line-height:0.95;font-family:\'Inter Black\',sans-serif;font-weight:900;letter-spacing:-0.03em;"><span style="font-size:8px;color:#FFFFFF;">hit</span><span style="font-size:10px;color:#FFB25C;">hard.</span></span>',
+  emerald: '<span style="display:flex;flex-direction:column;align-items:center;line-height:0.9;font-family:\'Playfair Display Black\',serif;font-weight:900;font-style:italic;"><span style="font-size:11px;color:#16EA14;text-shadow:0 0 6px rgba(14,224,12,0.6);">Glow</span><span style="font-family:\'Inter Black\',sans-serif;font-style:normal;font-size:7px;color:#FFFFFF;">green</span></span>',
+  editorial: '<span style="display:flex;flex-direction:column;align-items:flex-start;line-height:0.92;"><span style="font-family:\'Outfit Medium\',sans-serif;font-size:6.5px;color:#F5F4EB;">the</span><span style="font-family:\'Playfair Display\',serif;font-weight:700;font-size:10px;color:#F7F3DA;letter-spacing:-0.02em;">story</span></span>',
+  headline: '<span style="display:flex;flex-direction:column;align-items:center;line-height:0.88;"><span style="font-family:\'Plus Jakarta Sans\',sans-serif;font-weight:700;font-size:6px;color:#FFFFFF;align-self:flex-start;">big</span><span style="font-family:\'Anton\',sans-serif;font-size:12px;color:#FFFFFF;letter-spacing:0.02em;">TITLE</span></span>',
+  invert: '<span style="font-family:\'Inter Black\',sans-serif;font-weight:900;font-size:10px;letter-spacing:-0.03em;padding:1px 5px;border-radius:3px;background:#FFFFFF;color:#0a0a0a;">DIFF</span>',
+  marker: '<span style="display:flex;flex-direction:column;align-items:center;line-height:0.92;"><span style="font-family:\'Urbanist Light\',sans-serif;font-weight:300;font-size:7.5px;color:#FFFFFF;">write</span><span style="font-family:\'Kalam\',cursive;font-weight:700;font-size:10px;color:#FFE400;text-shadow:0 0 6px rgba(255,224,0,0.55);">here</span></span>',
 };
+
+function resolveSubStyle(raw, fallback = 'none') {
+  const key = String(raw || '').trim().toLowerCase();
+  if (!key || key === 'none') return 'none';
+  if (SUBTITLE_PRESETS.some((p) => p.id === key)) return key;
+  if (Object.prototype.hasOwnProperty.call(LEGACY_SUB_STYLE_ALIASES, key)) {
+    return LEGACY_SUB_STYLE_ALIASES[key];
+  }
+  return fallback;
+}
 
 const filmstripCanvas = document.createElement('canvas');
 filmstripCanvas.className = 'filmstrip-canvas';
@@ -262,7 +288,8 @@ function activeMusic() {
 }
 
 function getSubPreset(id) {
-  return SUBTITLE_PRESETS.find((p) => p.id === id) || SUBTITLE_PRESETS[0];
+  const resolved = resolveSubStyle(id, 'none');
+  return SUBTITLE_PRESETS.find((p) => p.id === resolved) || SUBTITLE_PRESETS[0];
 }
 
 function fmtMMSS(sec) {
@@ -764,6 +791,7 @@ function selectWorkspaceClip(idx) {
   pauseAllFvAudioPlayers();
   const clip = ensureFullVideoDefaults(activeClip());
   lastSubtitleRenderKey = '';
+  invalidateSubtitleStage();
   editingCueIdx = -1;
   const burnedNotice = document.getElementById('burnedCaptionsNotice');
   if (burnedNotice) burnedNotice.classList.toggle('hidden', !clip.burnedCaptions);
@@ -1148,7 +1176,7 @@ function getSizeScale() {
 }
 
 function setSubStyle(style, skipSave = false) {
-  const valid = SUBTITLE_PRESETS.some((p) => p.id === style) ? style : 'none';
+  const valid = resolveSubStyle(style, 'none');
   state.subStyle = valid;
   if (valid !== 'none') state.lastSubStyle = valid;
   const curClip = activeClip();
@@ -1171,6 +1199,8 @@ function setSubStyle(style, skipSave = false) {
       el.disabled = isOff;
     });
   }
+  lastSubtitleRenderKey = '';
+  stageAnimCache.groupKey = '';
   updateSubtitleOverlay();
   if (!skipSave && !isOff && (!activeClip()?.cues || !activeClip().cues.length)) {
     showToast('No transcript found for this clip. Type in Current Line to add subtitle.');
@@ -1195,6 +1225,7 @@ function setSubSize(sz, skipSave = false) {
   document.getElementById('customScaleWrap').classList.toggle('hidden', sz !== 'custom');
   document.getElementById('customScaleSlider').value = state.customScale;
   document.getElementById('customScaleLabel').textContent = String(state.customScale);
+  stageAnimCache.groupKey = '';
   updateSubtitleOverlay();
   if (!skipSave) scheduleDraftSave();
 }
@@ -1208,6 +1239,7 @@ function resetSubSize() {
 function setCustomScale(val) {
   state.customScale = Math.max(45, Math.min(200, Number(val)));
   document.getElementById('customScaleLabel').textContent = String(state.customScale);
+  stageAnimCache.groupKey = '';
   updateSubtitleOverlay();
   scheduleDraftSave();
 }
@@ -1220,13 +1252,14 @@ function setSubPos(pos, skipSave = false) {
   document.getElementById('posYSlider').value = Math.round(state.posY);
   document.getElementById('posXLabel').textContent = `${Math.round(state.posX)}%`;
   document.getElementById('posYLabel').textContent = `${Math.round(state.posY)}%`;
+  stageAnimCache.groupKey = '';
   updateSubtitleOverlay();
   if (!skipSave) scheduleDraftSave();
 }
 
 function resetSubPos() {
   state.posX = 50;
-  state.posY = 78;
+  state.posY = getSubPreset(state.subStyle).defaultY || 78;
   setSubPos('bottom');
   showToast('Subtitle position reset to Bottom');
 }
@@ -1239,6 +1272,7 @@ function setCustomXY(axis, val) {
     state.posY = Math.max(10, Math.min(92, Number(val)));
     document.getElementById('posYLabel').textContent = `${Math.round(state.posY)}%`;
   }
+  stageAnimCache.groupKey = '';
   updateSubtitleOverlay();
   scheduleDraftSave();
 }
@@ -1362,6 +1396,7 @@ function updateActiveCueText(val) {
     editingCueIdx = clip.cues.length - 1;
   }
   lastSubtitleRenderKey = '';
+  invalidateSubtitleStage();
   updateSubtitleOverlay(true);
   scheduleDraftSave();
 }
@@ -1435,10 +1470,1245 @@ function sliceKaraokeWindow(wordItems, atTime, maxWords, playing) {
   });
 }
 
+// --- Exact v3.4.0 TTF-Calibrated Subtitle Planner & 60fps Time-Driven Animation Engine ---
+const SUB_EM_CQH = {
+  spotlight: { l1: 4.708, l2: 3.251 },
+  stacked: { main: 5.115 },
+  punch: { l1: 4.920, l2: 5.956, single: 6.345 },
+  emerald: { hero: 9.982, comp: 5.179, topComp: 5.438, norm: 3.755 },
+  editorial: { small: 3.013, hero: 7.355 },
+  headline: { hero: 11.965, small: 2.690 },
+  invert: { hero: 7.640, lead: 2.719, small: 2.690, med: 4.661, large: 6.086 },
+  marker: { l1: 3.958, l2: 4.996 },
+};
+
+const SUB_CLAUSE_BREAK_WORDS = new Set([
+  'kalau', 'kalo', 'tapi', 'tetapi', 'karena', 'karna', 'ketika', 'misalnya',
+  'gimana', 'bagaimana', 'peduli', 'bahkan', 'atau', 'mungkin', 'padahal',
+  'sementara', 'and', 'but', 'because', 'when', 'if', 'while', 'however',
+  'then', 'so',
+]);
+
+const SUB_HERO_STOPWORDS = new Set([
+  'lu', 'lo', 'gue', 'gua', 'gw', 'aku', 'kamu', 'dia', 'nya', 'nih', 'tuh',
+  'sih', 'deh', 'dong', 'kok', 'ya', 'yang', 'yg', 'dan', 'di', 'ke', 'dari',
+  'ini', 'itu', 'gak', 'ga', 'gk', 'nggak', 'enggak', 'tidak', 'tak', 'tdk',
+  'bukan', 'jangan', 'apa', 'aja', 'saja', 'ada', 'jadi', 'sama', 'untuk',
+  'buat', 'kalau', 'kalo', 'tapi', 'tetapi', 'atau', 'dengan', 'pada', 'dalam',
+  'bahkan', 'banyak', 'kata', 'orang', 'misalnya', 'gimana', 'bagaimana',
+  'cuma', 'cuman', 'emang', 'memang', 'banget', 'paling', 'udah', 'sudah',
+  'belum', 'lagi', 'terus', 'trus', 'lalu', 'nanti', 'tadi', 'dulu',
+  'sekarang', 'semua', 'bisa', 'harus', 'mau', 'pengen', 'ingin', 'tau',
+  'tahu', 'lihat', 'liat', 'bilang', 'tanya', 'punya', 'kasih', 'ambil',
+  'bikin', 'pakai', 'pake', 'kayak', 'kaya', 'seperti', 'gitu', 'gini',
+  'begitu', 'begini', 'disini', 'sini', 'situ', 'sana', 'mereka', 'kalian',
+  'kita', 'kami', 'saya', 'tem', 'ca', 'lah', 'kan', 'pun', 'mah', 'kek',
+  'mungkin', 'selama', 'pernah', 'selalu', 'juga', 'hanya', 'masih', 'sangat',
+  'terlalu', 'teralu', 'karena', 'karna', 'ketika', 'saat', 'waktu', 'tentang',
+  'antara', 'supaya', 'agar', 'biar', 'meski', 'padahal', 'sementara', 'the',
+  'a', 'an', 'to', 'of', 'in', 'on', 'at', 'is', 'are', 'was', 'were', 'be',
+  'and', 'or', 'but', 'if', 'it', 'this', 'that', 'you', 'your', 'we', 'they',
+  'them', 'their', 'my', 'i', 'so', 'do', 'for', 'with', 'not', 'no', 'just',
+  'very', 'really', 'actually', 'literally', 'like', 'know', 'think', 'want',
+  'make', 'take', 'give', 'come', 'have', 'has', 'had', 'will', 'would',
+  'could', 'should', 'about', 'into', 'over', 'after', 'before', 'from',
+  'what', 'when', 'where', 'which', 'while', 'how', 'why', 'who', 'then',
+  'than', 'more', 'most', 'some', 'many', 'much', 'even', 'also', 'only',
+  'still', 'never', 'ever', 'always', 'here', 'there',
+]);
+
+const SUB_INVERT_COLORS = ['#FA9870', '#8E6EB4', '#FFFFFF'];
+
+let subtitlePlanVersion = 1;
+const stagePlanCache = { sig: '', plan: null };
+const stageAnimCache = { groupKey: '', style: '', nodes: null };
+
+function invalidateSubtitleStage() {
+  subtitlePlanVersion += 1;
+  stagePlanCache.sig = '';
+  stagePlanCache.plan = null;
+  stageAnimCache.groupKey = '';
+  stageAnimCache.nodes = null;
+}
+
+function clearSubtitleStageLayer() {
+  const layer = document.getElementById('subtitleStageLayer');
+  if (!layer) return;
+  if (!layer.classList.contains('hidden')) layer.classList.add('hidden');
+  if (layer.firstChild) layer.innerHTML = '';
+  stageAnimCache.groupKey = '';
+  stageAnimCache.style = '';
+  stageAnimCache.nodes = null;
+}
+
+function subClamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function subAssPow(u, accel) {
+  return Math.pow(subClamp(u, 0, 1), accel);
+}
+
+function subBlurCqh(assBlur, sizeScale) {
+  return Math.max(0, (assBlur * 0.55 / 1080) * 100 * sizeScale);
+}
+
+function subLerpHex(hexA, hexB, k) {
+  const t = subClamp(k, 0, 1);
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const r = Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t);
+  const g = Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t);
+  const bl = Math.round((a & 255) + ((b & 255) - (a & 255)) * t);
+  return `rgb(${r},${g},${bl})`;
+}
+
+function subCleanWord(txt) {
+  return String(txt || '').toLowerCase().replace(/[^0-9a-zA-Z]+/g, '');
+}
+
+function subWordScore(wordText, dur) {
+  const c = subCleanWord(wordText);
+  if (!c) return 0.0;
+  let score = c.length * 1.2 + Math.min(1.0, Math.max(0.0, Number(dur) || 0)) * 2.5;
+  if (SUB_HERO_STOPWORDS.has(c)) score -= 6.0;
+  if (/[0-9]/.test(c)) score += 2.5;
+  if (c.length >= 6) score += 2.0;
+  return score;
+}
+
+function subStripEdgePunct(txt) {
+  const s = String(txt || '').trim();
+  const cleaned = s.replace(/^["'(\[]+|[,.;:!?\"')\]\u2026]+$/g, '');
+  return cleaned || s;
+}
+
+function subTitleFirst(txt) {
+  const s = String(txt || '').trim();
+  return s ? (s[0].toUpperCase() + s.slice(1)) : s;
+}
+
+function resolveAllClipWords(clip) {
+  const cues = normalizeClipCues(clip?.cues || []);
+  const normWords = (Array.isArray(clip?.words) ? clip.words : [])
+    .map((w) => ({
+      start: Math.max(0, Number(w?.start) || 0),
+      end: Math.max((Number(w?.start) || 0) + 0.02, Number(w?.end) || ((Number(w?.start) || 0) + 0.08)),
+      text: String(w?.text || '').trim(),
+    }))
+    .filter((w) => w.text);
+  const span = Math.max(0.2, Number(clip?.dur) || (cues.length ? cues[cues.length - 1].end : 10));
+  const out = [];
+  for (const q of cues) {
+    const qs = Math.max(0, Number(q.start) || 0);
+    const qe = Math.min(span, Number(q.end) || 0);
+    if (qe <= qs + 0.04) continue;
+    const qTokens = String(q.text || '').trim().split(/\s+/).filter(Boolean);
+    if (!qTokens.length) continue;
+    const matched = normWords.filter((w) => {
+      const mid = 0.5 * (w.start + w.end);
+      return mid >= qs - 0.05 && mid <= qe + 0.05;
+    });
+    const cuePlain = q.text.toLowerCase().replace(/[^\p{L}\p{N}_]+/gu, '');
+    const wordPlain = matched.map((w) => w.text.toLowerCase()).join('').replace(/[^\p{L}\p{N}_]+/gu, '');
+    if (matched.length && cuePlain && wordPlain === cuePlain) {
+      for (const mw of matched) {
+        let ws = Math.max(0, Math.min(span, mw.start));
+        let we = Math.max(ws + 0.04, Math.min(span, mw.end));
+        if (out.length && ws < out[out.length - 1].end) {
+          ws = Math.max(ws, out[out.length - 1].end);
+          we = Math.max(ws + 0.04, we);
+        }
+        out.push({ start: Number(ws.toFixed(3)), end: Number(we.toFixed(3)), text: mw.text });
+      }
+    } else {
+      const totalChars = qTokens.reduce((acc, t) => acc + Math.max(1, t.length), 0);
+      let cursor = (out.length && qs < out[out.length - 1].end) ? out[out.length - 1].end : qs;
+      const avail = Math.max(0.08, qe - cursor);
+      for (const tok of qTokens) {
+        const durTok = avail * (Math.max(1, tok.length) / totalChars);
+        const we = Math.min(span, cursor + Math.max(0.04, durTok));
+        out.push({ start: Number(cursor.toFixed(3)), end: Number(we.toFixed(3)), text: tok });
+        cursor = we;
+      }
+    }
+  }
+  return { words: out, span };
+}
+
+function subChunkWords(words, maxWords, maxChars, pauseGap = 0.28, minClauseWords = 3, commaMinWords = 3) {
+  const chunks = [];
+  let cur = [];
+  for (const w of words) {
+    const text = String(w?.text || '').trim();
+    if (!text) continue;
+    const item = { start: Number(w.start), end: Math.max(Number(w.start) + 0.04, Number(w.end)), text };
+    if (cur.length) {
+      const curLen = cur.reduce((a, x) => a + x.text.length, 0) + Math.max(0, cur.length - 1);
+      const gap = item.start - cur[cur.length - 1].end;
+      const shouldFlush = cur.length >= maxWords
+        || (curLen + 1 + text.length > maxChars)
+        || gap >= pauseGap
+        || (cur.length >= minClauseWords && SUB_CLAUSE_BREAK_WORDS.has(subCleanWord(text)));
+      if (shouldFlush) {
+        chunks.push(cur);
+        cur = [];
+      }
+    }
+    cur.push(item);
+    if (/[.?!\u2026]$/.test(text)) {
+      chunks.push(cur);
+      cur = [];
+    } else if (cur.length >= commaMinWords && /[,;:]$/.test(text)) {
+      chunks.push(cur);
+      cur = [];
+    }
+  }
+  if (cur.length) chunks.push(cur);
+  return chunks;
+}
+
+function subChunkEndTime(chunks, idx, span) {
+  const chunk = chunks[idx];
+  const nxtStart = idx + 1 < chunks.length ? chunks[idx + 1][0].start : span;
+  const rawEnd = Math.min(nxtStart, chunk[chunk.length - 1].end + 0.35, span);
+  return Math.max(chunk[chunk.length - 1].end, rawEnd);
+}
+
+function subBalancedSplitIndex(chunk) {
+  const n = chunk.length;
+  if (n <= 1) return n;
+  const total = chunk.reduce((a, w) => a + w.text.length, 0) + (n - 1);
+  let bestIdx = Math.max(1, Math.min(n - 1, Math.floor((n + 1) / 2)));
+  let bestDiff = 1e9;
+  let acc = 0;
+  for (let i = 1; i < n; i++) {
+    acc += chunk[i - 1].text.length + (i > 1 ? 1 : 0);
+    const diff = Math.abs(acc - total * 0.5);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function subWrapStackedLines(chunk, maxLineChars = 16) {
+  if (!chunk.length) return [];
+  const totalChars = chunk.reduce((a, w) => a + w.text.length, 0) + Math.max(0, chunk.length - 1);
+  if (chunk.length === 1 || (chunk.length <= 2 && totalChars <= maxLineChars)) return [chunk];
+  const sp = subBalancedSplitIndex(chunk);
+  return [chunk.slice(0, sp), chunk.slice(sp)];
+}
+
+function planPresetTimelineJs(styleKey, words, span) {
+  const safeSpan = Math.max(0.2, Number(span) || 1);
+  if (!words.length) return { style: styleKey, groups: [], top_heroes: [], lower_diffs: [], lower_normals: [] };
+
+  if (styleKey === 'spotlight') {
+    const chunks = subChunkWords(words, 5, 26, 0.28, 3);
+    return {
+      style: styleKey,
+      groups: chunks.map((chunk, gi) => {
+        const end = subChunkEndTime(chunks, gi, safeSpan);
+        if (chunk.length === 1) return { start: chunk[0].start, end, l1: chunk, l2: [], l2_start: null };
+        const sp = subBalancedSplitIndex(chunk);
+        const l2 = chunk.slice(sp);
+        return { start: chunk[0].start, end, l1: chunk.slice(0, sp), l2, l2_start: l2[0].start };
+      }),
+    };
+  }
+
+  if (styleKey === 'stacked') {
+    const chunks = subChunkWords(words, 5, 26, 0.28, 3, 2);
+    return {
+      style: styleKey,
+      groups: chunks.map((chunk, gi) => ({
+        start: chunk[0].start,
+        end: subChunkEndTime(chunks, gi, safeSpan),
+        lines: subWrapStackedLines(chunk, 16),
+      })),
+    };
+  }
+
+  if (styleKey === 'punch') {
+    const chunks = subChunkWords(words, 5, 26, 0.28, 3);
+    const makeTokens = (lineWords, mode) => {
+      const toks = [];
+      if (!lineWords.length) return toks;
+      const hiIdxs = new Set();
+      if (mode === 'l2') {
+        const scores = lineWords.map((w) => subWordScore(w.text, w.end - w.start));
+        const strong = [];
+        scores.forEach((sc, idx) => { if (sc >= 3.5) strong.push(idx); });
+        const totalLen = lineWords.reduce((a, x) => a + x.text.length, 0) + Math.max(0, lineWords.length - 1);
+        if (strong.length) {
+          if (strong.length === 1) {
+            hiIdxs.add(strong[0]);
+          } else if (lineWords.length <= 2) {
+            strong.forEach((idx) => hiIdxs.add(idx));
+          } else if (strong.length === lineWords.length && totalLen <= 14) {
+            strong.forEach((idx) => hiIdxs.add(idx));
+          } else {
+            strong.slice().sort((a, b) => scores[b] - scores[a]).slice(0, 2).forEach((idx) => hiIdxs.add(idx));
+          }
+        } else {
+          let bestI = 0;
+          for (let idx = 1; idx < lineWords.length; idx++) {
+            if (subCleanWord(lineWords[idx].text).length > subCleanWord(lineWords[bestI].text).length) bestI = idx;
+          }
+          if (subCleanWord(lineWords[bestI].text).length > 3) hiIdxs.add(bestI);
+        }
+      }
+      lineWords.forEach((w, idx) => {
+        const isLast = idx === lineWords.length - 1;
+        if ((mode === 'single' || mode === 'l2') && isLast) {
+          const m = w.text.match(/^(.*?)([.?!]+)$/);
+          if (m && m[1]) {
+            toks.push({ text: m[1], orange: hiIdxs.has(idx) });
+            toks.push({ text: m[2], orange: true });
+          } else {
+            toks.push({ text: w.text, orange: hiIdxs.has(idx) });
+            toks.push({ text: '.', orange: true });
+          }
+        } else {
+          toks.push({ text: w.text + (isLast ? '' : ' '), orange: hiIdxs.has(idx) });
+        }
+      });
+      return toks;
+    };
+    return {
+      style: styleKey,
+      groups: chunks.map((chunk, gi) => {
+        const end = subChunkEndTime(chunks, gi, safeSpan);
+        const totalChars = chunk.reduce((a, x) => a + x.text.length, 0) + Math.max(0, chunk.length - 1);
+        if (chunk.length === 1 || (chunk.length <= 2 && totalChars <= 13)) {
+          return {
+            start: chunk[0].start,
+            end,
+            single: true,
+            l1_size: 98.0,
+            l1_italic: false,
+            l1_tokens: makeTokens(chunk, 'single'),
+            l2_start: null,
+            l2_size: 0,
+            l2_tokens: [],
+          };
+        }
+        const sp = subBalancedSplitIndex(chunk);
+        const l1 = chunk.slice(0, sp);
+        const l2 = chunk.slice(sp);
+        return {
+          start: chunk[0].start,
+          end,
+          single: false,
+          l1_size: 76.0,
+          l1_italic: (gi % 3) === 1,
+          l1_tokens: makeTokens(l1, 'l1'),
+          l2_start: l2[0].start,
+          l2_size: 92.0,
+          l2_tokens: makeTokens(l2, 'l2'),
+        };
+      }),
+    };
+  }
+
+  if (styleKey === 'emerald') {
+    const chunks = subChunkWords(words, 4, 24, 0.28, 3);
+    const groups = [];
+    let normalsSinceHero = 2;
+    let heroCount = 0;
+    chunks.forEach((chunk, gi) => {
+      const end = subChunkEndTime(chunks, gi, safeSpan);
+      const scores = chunk.map((w) => subWordScore(w.text, w.end - w.start));
+      let bestIdx = 0;
+      for (let i = 1; i < scores.length; i++) if (scores[i] > scores[bestIdx]) bestIdx = i;
+      const bestScore = scores[bestIdx];
+      const eligible = chunk.length >= 2 && bestScore >= 4.5 && (
+        normalsSinceHero >= 2 || (normalsSinceHero >= 1 && bestScore >= 8.5 && heroCount === 0)
+      );
+      if (eligible) {
+        const hw = chunk[bestIdx];
+        if (bestIdx === 0) {
+          groups.push({
+            kind: 'hero_top',
+            start: chunk[0].start,
+            end,
+            hero: subTitleFirst(subStripEdgePunct(hw.text)),
+            hero_t: hw.start,
+            words: chunk.slice(1),
+          });
+          normalsSinceHero = 0;
+          heroCount += 1;
+        } else if (bestIdx === chunk.length - 1) {
+          groups.push({
+            kind: 'hero_bottom',
+            start: chunk[0].start,
+            end,
+            hero: subTitleFirst(hw.text),
+            hero_t: hw.start,
+            words: chunk.slice(0, -1),
+          });
+          normalsSinceHero = 0;
+          heroCount += 1;
+        } else {
+          const splitEnd = chunk[bestIdx + 1].start;
+          groups.push({
+            kind: 'hero_bottom',
+            start: chunk[0].start,
+            end: Math.max(hw.end, splitEnd),
+            hero: subTitleFirst(hw.text),
+            hero_t: hw.start,
+            words: chunk.slice(0, bestIdx),
+          });
+          groups.push({
+            kind: 'normal',
+            start: splitEnd,
+            end,
+            hero: null,
+            hero_t: null,
+            words: chunk.slice(bestIdx + 1),
+          });
+          normalsSinceHero = 1;
+          heroCount += 1;
+        }
+      } else {
+        groups.push({ kind: 'normal', start: chunk[0].start, end, hero: null, hero_t: null, words: chunk });
+        normalsSinceHero += 1;
+      }
+    });
+    return { style: styleKey, groups };
+  }
+
+  if (styleKey === 'editorial') {
+    const chunks = subChunkWords(words, 5, 28, 0.28, 3);
+    return {
+      style: styleKey,
+      groups: chunks.map((chunk, gi) => {
+        const end = subChunkEndTime(chunks, gi, safeSpan);
+        const n = chunk.length;
+        const lo = Math.max(0, n - 4);
+        const hi = Math.min(n - 1, 3);
+        let heroIdx = 0;
+        if (n >= 3) {
+          const intLo = Math.max(1, n - 4);
+          const intHi = Math.min(n - 2, 3);
+          const pool = [];
+          if (intLo <= intHi) for (let i = intLo; i <= intHi; i++) pool.push(i);
+          else for (let i = lo; i <= hi; i++) pool.push(i);
+          heroIdx = pool[0];
+          let bestS = subWordScore(chunk[heroIdx].text, chunk[heroIdx].end - chunk[heroIdx].start);
+          for (const i of pool) {
+            const sc = subWordScore(chunk[i].text, chunk[i].end - chunk[i].start);
+            if (sc > bestS) { bestS = sc; heroIdx = i; }
+          }
+        } else if (n === 2) {
+          const s0 = subWordScore(chunk[0].text, chunk[0].end - chunk[0].start);
+          const s1 = subWordScore(chunk[1].text, chunk[1].end - chunk[1].start);
+          heroIdx = s1 > s0 ? 1 : 0;
+        }
+        return {
+          start: chunk[0].start,
+          end,
+          l1: chunk.slice(0, heroIdx),
+          hero: { text: subStripEdgePunct(chunk[heroIdx].text), start: chunk[heroIdx].start },
+          l3: chunk.slice(heroIdx + 1),
+        };
+      }),
+    };
+  }
+
+  if (styleKey === 'headline') {
+    const chunks = subChunkWords(words, 5, 28, 0.28, 3);
+    const groups = [];
+    let prevWasHero = false;
+    chunks.forEach((chunk, gi) => {
+      const end = subChunkEndTime(chunks, gi, safeSpan);
+      const n = chunk.length;
+      const lo = Math.max(0, n - 4);
+      const hi = Math.min(n - 1, 3);
+      const eligAll = [];
+      for (let i = lo; i <= hi; i++) {
+        const cl = subCleanWord(chunk[i].text).length;
+        if (cl >= 4 && cl <= 12 && subWordScore(chunk[i].text, chunk[i].end - chunk[i].start) >= 4.0) eligAll.push(i);
+      }
+      const eligInt = eligAll.filter((i) => i > 0 && i < n - 1);
+      const pool = eligInt.length ? eligInt : eligAll;
+      if (n >= 3 && pool.length && (!prevWasHero || gi === 0)) {
+        let heroIdx = pool[0];
+        let bestS = subWordScore(chunk[heroIdx].text, chunk[heroIdx].end - chunk[heroIdx].start);
+        for (const i of pool) {
+          const sc = subWordScore(chunk[i].text, chunk[i].end - chunk[i].start);
+          if (sc > bestS) { bestS = sc; heroIdx = i; }
+        }
+        groups.push({
+          kind: 'hero',
+          start: chunk[0].start,
+          end,
+          l1: chunk.slice(0, heroIdx),
+          hero: { text: subStripEdgePunct(chunk[heroIdx].text).toUpperCase(), start: chunk[heroIdx].start },
+          l3: chunk.slice(heroIdx + 1),
+        });
+        prevWasHero = true;
+      } else {
+        groups.push({ kind: 'conn', start: chunk[0].start, end, words: chunk });
+        prevWasHero = false;
+      }
+    });
+    return { style: styleKey, groups };
+  }
+
+  if (styleKey === 'invert') {
+    const topHeroes = [];
+    const lowerDiffs = [];
+    const lowerNormals = [];
+    let lastTopHeroEnd = -10.0;
+    let lastDiffEnd = -10.0;
+    let colorIdx = 0;
+    let i = 0;
+    const n = words.length;
+    while (i < n) {
+      const w = words[i];
+      const cw = subCleanWord(w.text);
+      const sc = subWordScore(w.text, w.end - w.start);
+      const nxtS = i + 1 < n ? words[i + 1].start : safeSpan;
+      const canTop = (w.start - lastTopHeroEnd >= 1.35 || (!topHeroes.length && w.start >= 0.25))
+        && w.start >= lastDiffEnd + 0.04;
+      let matchedK = -1;
+      if (canTop) {
+        for (const k of [0, 1, 2]) {
+          if (i + k >= n) break;
+          const cand = words[i + k];
+          if (subCleanWord(cand.text).length >= 4 && subWordScore(cand.text, cand.end - cand.start) >= 3.5) {
+            matchedK = k;
+            break;
+          }
+        }
+      }
+      if (matchedK >= 0) {
+        const leadIn = words.slice(i, i + matchedK);
+        const hw = words[i + matchedK];
+        const tailIdx = i + matchedK + 1;
+        const refEnd = tailIdx < n ? words[tailIdx].end : (hw.end + 0.35);
+        let heroEnd = Math.min(safeSpan, Math.max(hw.end + 0.35, refEnd));
+        heroEnd = Math.min(heroEnd, hw.start + 1.05);
+        const color = SUB_INVERT_COLORS[colorIdx % SUB_INVERT_COLORS.length];
+        colorIdx += 1;
+        const item = {
+          lead_in: leadIn.map((lw) => ({ text: lw.text, start: lw.start })),
+          hero: subStripEdgePunct(hw.text),
+          hero_t0: hw.start,
+          start: leadIn.length ? leadIn[0].start : hw.start,
+          end: Math.max(hw.end + 0.12, heroEnd),
+          color,
+        };
+        topHeroes.push(item);
+        lastTopHeroEnd = item.end;
+        lastDiffEnd = item.end;
+        if (tailIdx < n && words[tailIdx].start < heroEnd - 0.05 && subCleanWord(words[tailIdx].text).length <= 7) {
+          const tw = words[tailIdx];
+          const tNext = tailIdx + 1 < n ? words[tailIdx + 1].start : safeSpan;
+          const t1 = Math.min(safeSpan, Math.max(tw.end, tNext - tw.end < 0.25 ? tNext : tw.end + 0.12));
+          lowerNormals.push({ text: tw.text, t0: tw.start, t1: Math.max(tw.start + 0.06, t1) });
+          i = tailIdx + 1;
+        } else {
+          i = tailIdx;
+        }
+        continue;
+      }
+      const canLowerDiff = (w.start - lastDiffEnd >= 0.70)
+        && (w.start - lastTopHeroEnd < 1.35)
+        && cw.length >= 5
+        && sc >= 4.0;
+      if (canLowerDiff) {
+        const tier = cw.length <= 7 ? 'large' : 'med';
+        const color = tier === 'large' ? '#FA9870' : '#FFFFFF';
+        let t1 = Math.min(safeSpan, Math.max(w.end, nxtS));
+        t1 = Math.min(t1, w.start + 0.70);
+        const item = { text: w.text, t0: w.start, t1: Math.max(w.start + 0.14, t1), tier, color };
+        lowerDiffs.push(item);
+        lastDiffEnd = item.t1;
+        i += 1;
+        continue;
+      }
+      const t1 = Math.min(safeSpan, Math.max(w.end, nxtS - w.end < 0.25 ? nxtS : w.end + 0.12));
+      lowerNormals.push({ text: w.text, t0: w.start, t1: Math.max(w.start + 0.06, t1) });
+      i += 1;
+    }
+    const diffRefs = [];
+    topHeroes.forEach((h) => diffRefs.push({ s: h.hero_t0, kind: 'top', obj: h }));
+    lowerDiffs.forEach((d) => diffRefs.push({ s: d.t0, kind: 'low', obj: d }));
+    diffRefs.sort((a, b) => a.s - b.s);
+    for (let j = 0; j < diffRefs.length - 1; j++) {
+      const a = diffRefs[j];
+      const bStart = diffRefs[j + 1].s;
+      const eKey = a.kind === 'top' ? 'end' : 't1';
+      const sKey = a.kind === 'top' ? 'hero_t0' : 't0';
+      if (a.obj[eKey] > bStart - 0.02) a.obj[eKey] = Math.max(a.obj[sKey] + 0.06, bStart - 0.02);
+    }
+    return { style: styleKey, groups: [], top_heroes: topHeroes, lower_diffs: lowerDiffs, lower_normals: lowerNormals };
+  }
+
+  // marker
+  const chunks = subChunkWords(words, 5, 26, 0.28, 3);
+  return {
+    style: styleKey,
+    groups: chunks.map((chunk, gi) => {
+      const end = subChunkEndTime(chunks, gi, safeSpan);
+      if (chunk.length === 1) return { start: chunk[0].start, end, l1: chunk, l2: [] };
+      const sp = subBalancedSplitIndex(chunk);
+      return { start: chunk[0].start, end, l1: chunk.slice(0, sp), l2: chunk.slice(sp) };
+    }),
+  };
+}
+
+function getCachedPresetPlan(clip, styleKey) {
+  const sig = `${clip?.id || ''}|${styleKey}|${subtitlePlanVersion}|${(clip?.cues || []).length}|${(clip?.words || []).length}`;
+  if (stagePlanCache.sig === sig && stagePlanCache.plan) return stagePlanCache.plan;
+  const resolved = resolveAllClipWords(clip);
+  const plan = planPresetTimelineJs(styleKey, resolved.words, resolved.span);
+  stagePlanCache.sig = sig;
+  stagePlanCache.plan = plan;
+  return plan;
+}
+
+function makeStageEl(cls, text = '') {
+  const el = document.createElement('div');
+  el.className = cls;
+  if (text) el.textContent = text;
+  return el;
+}
+
+function fitStageElHorizontal(el, baseEmCqh, baseFspCqh, maxPx, baseGapCqh = null) {
+  el.style.fontSize = `${baseEmCqh.toFixed(4)}cqh`;
+  el.style.letterSpacing = `${baseFspCqh.toFixed(4)}cqh`;
+  if (baseGapCqh !== null) el.style.columnGap = `${baseGapCqh.toFixed(4)}cqh`;
+  const curW = el.scrollWidth || 0;
+  if (curW > maxPx && maxPx > 10) {
+    const r = maxPx / curW;
+    el.style.fontSize = `${(baseEmCqh * r).toFixed(4)}cqh`;
+    el.style.letterSpacing = `${(baseFspCqh * r).toFixed(4)}cqh`;
+    if (baseGapCqh !== null) el.style.columnGap = `${(baseGapCqh * r).toFixed(4)}cqh`;
+    return r;
+  }
+  return 1.0;
+}
+
+function renderAnimatedSubtitleStage(preset, clip, atTime, posX, posY, sizeScale) {
+  const layer = document.getElementById('subtitleStageLayer');
+  const frameBox = document.getElementById('mediaFrameBox');
+  if (!layer || !frameBox) return;
+  const styleKey = preset.id;
+  const plan = getCachedPresetPlan(clip, styleKey);
+  const allowPausedFallback = !state.playing && !isUserScrubbing && !window.__studioExactPreviewTime;
+  const frameW = frameBox.clientWidth || 360;
+  const frameH = frameBox.clientHeight || 640;
+  const landMul = (videoEl.videoWidth > 0 && videoEl.videoHeight > 0 && videoEl.videoWidth > videoEl.videoHeight) ? 1.12 : 1.0;
+  const sh = sizeScale * landMul;
+  const maxW = frameW * 0.90;
+  const shPx = (frameH / 1080) * sh;
+  const pxToCqh = (refPx) => (refPx / 1080) * 100 * sh;
+  const shCqh = (refPx) => (refPx / 1080) * 100;
+  const layoutSig = `${clip?.id || ''}|${styleKey}|${subtitlePlanVersion}|${posX.toFixed(1)}|${posY.toFixed(1)}|${sh.toFixed(3)}|${frameW}x${frameH}`;
+
+  layer.classList.remove('hidden');
+
+  if (styleKey === 'invert') {
+    const topIdx = plan.top_heroes.findIndex((h) => atTime >= h.start && atTime < h.end);
+    const lowDiffIdx = plan.lower_diffs.findIndex((d) => atTime >= d.t0 && atTime < d.t1);
+    const lowNormIdx = plan.lower_normals.findIndex((n) => atTime >= n.t0 && n.t1 > atTime);
+    let evalT = atTime;
+    let useTop = topIdx;
+    let useLD = lowDiffIdx;
+    let useLN = lowNormIdx;
+    if (allowPausedFallback && useTop < 0 && useLD < 0 && useLN < 0) {
+      if (plan.top_heroes.length) {
+        useTop = 0;
+        evalT = Math.min(plan.top_heroes[0].end - 0.16, plan.top_heroes[0].hero_t0 + 0.22);
+      } else if (plan.lower_diffs.length) {
+        useLD = 0;
+        evalT = Math.min(plan.lower_diffs[0].t1 - 0.10, plan.lower_diffs[0].t0 + 0.14);
+      } else if (plan.lower_normals.length) {
+        useLN = 0;
+        evalT = 0.5 * (plan.lower_normals[0].t0 + plan.lower_normals[0].t1);
+      }
+    }
+    const gKey = `${layoutSig}|${useTop}|${useLD}|${useLN}`;
+    if (stageAnimCache.groupKey !== gKey) {
+      layer.innerHTML = '';
+      const nodes = { topHero: null, topLead: [], lowDiff: null, lowNorm: null };
+      const dyOffPct = posY - 64.8;
+      const heroYPct = subClamp(196 / 1080 * 100 + dyOffPct * 0.35, 10, 36);
+      const leadBaseYPct = subClamp(148 / 1080 * 100 + dyOffPct * 0.35, 6, 30);
+      const cxPx = (posX / 100) * frameW;
+
+      if (useTop >= 0) {
+        const h = plan.top_heroes[useTop];
+        const heroEl = makeStageEl('sub-stage-el sub-diff-el sub-f-inter-blk', h.hero);
+        heroEl.style.left = `${posX}%`;
+        heroEl.style.top = `${heroYPct.toFixed(3)}%`;
+        heroEl.style.color = h.color;
+        heroEl.style.transform = 'translate(-50%, -50%)';
+        layer.appendChild(heroEl);
+        const hrRatio = fitStageElHorizontal(heroEl, SUB_EM_CQH.invert.hero * sh, pxToCqh(-3.8), frameW * (540 / 606));
+        const heroWpx = heroEl.scrollWidth || 0;
+        const effAssSize = 118.0 * hrRatio;
+        const effLeadYPct = effAssSize >= 100.0 ? leadBaseYPct : (heroYPct - (effAssSize * sh * 0.42 / 1080 * 100));
+        nodes.topHero = { el: heroEl, data: h };
+
+        if (h.lead_in && h.lead_in.length) {
+          const leadRow = makeStageEl('sub-stage-el sub-stage-row sub-f-inter-blk');
+          leadRow.style.left = `${Math.max(4, cxPx - heroWpx * 0.5 + 4 * shPx).toFixed(1)}px`;
+          leadRow.style.top = `${effLeadYPct.toFixed(3)}%`;
+          leadRow.style.transform = 'translate(0, -50%)';
+          leadRow.style.fontSize = `${(SUB_EM_CQH.invert.lead * sh).toFixed(4)}cqh`;
+          leadRow.style.letterSpacing = `${pxToCqh(-1.2).toFixed(4)}cqh`;
+          leadRow.style.columnGap = `${pxToCqh(11.0).toFixed(4)}cqh`;
+          leadRow.style.color = '#FFFFFF';
+          h.lead_in.forEach((lw) => {
+            const sp = document.createElement('span');
+            sp.className = 'sub-stage-word';
+            sp.textContent = lw.text;
+            sp.style.textShadow = `0 ${pxToCqh(2.5).toFixed(3)}cqh ${subBlurCqh(8.0, sh).toFixed(3)}cqh rgba(0,0,0,0.35)`;
+            leadRow.appendChild(sp);
+            nodes.topLead.push({ el: sp, start: lw.start, end: h.end });
+          });
+          layer.appendChild(leadRow);
+        }
+      }
+
+      if (useLD >= 0) {
+        const d = plan.lower_diffs[useLD];
+        const isLarge = d.tier === 'large';
+        const dEl = makeStageEl('sub-stage-el sub-diff-el sub-f-inter-blk', d.text);
+        dEl.style.left = `${posX}%`;
+        dEl.style.top = `${(posY + (isLarge ? -1.852 : -1.111)).toFixed(3)}%`;
+        dEl.style.color = d.color;
+        dEl.style.transform = 'translate(-50%, -50%)';
+        layer.appendChild(dEl);
+        fitStageElHorizontal(dEl, (isLarge ? SUB_EM_CQH.invert.large : SUB_EM_CQH.invert.med) * sh, pxToCqh(isLarge ? -2.8 : -2.0), maxW);
+        nodes.lowDiff = { el: dEl, data: d, isLarge };
+      }
+
+      if (useLN >= 0) {
+        const n = plan.lower_normals[useLN];
+        const nEl = makeStageEl('sub-stage-el sub-f-jakarta-eb', n.text);
+        nEl.style.left = `${posX}%`;
+        nEl.style.top = `${posY.toFixed(3)}%`;
+        nEl.style.color = '#FFFFFF';
+        nEl.style.transform = 'translate(-50%, -50%)';
+        nEl.style.textShadow = `0 ${pxToCqh(2.5).toFixed(3)}cqh ${subBlurCqh(8.0, sh).toFixed(3)}cqh rgba(0,0,0,0.50)`;
+        layer.appendChild(nEl);
+        fitStageElHorizontal(nEl, SUB_EM_CQH.invert.small * sh, pxToCqh(-1.2), maxW);
+        nodes.lowNorm = { el: nEl, data: n };
+      }
+
+      stageAnimCache.groupKey = gKey;
+      stageAnimCache.style = styleKey;
+      stageAnimCache.nodes = nodes;
+    }
+
+    const { nodes } = stageAnimCache;
+    if (nodes.topHero) {
+      const h = nodes.topHero.data;
+      const el = nodes.topHero.el;
+      if (evalT < h.hero_t0) {
+        el.style.opacity = '0';
+      } else {
+        const dur = Math.max(0.01, h.end - h.hero_t0);
+        const inS = Math.min(0.110, dur * 0.5);
+        const outS = Math.min(0.115, dur - inS);
+        const outAt = h.end - outS;
+        const dt = evalT - h.hero_t0;
+        let op = 1, sc = 1, bl = 0;
+        if (dt < inS) {
+          const k = subAssPow(dt / Math.max(0.001, inS), 0.42);
+          op = k; sc = 0.94 + 0.06 * k; bl = subBlurCqh(7.5, sh) * (1 - k);
+        } else if (outS > 0 && evalT > outAt) {
+          const k = subClamp((evalT - outAt) / outS, 0, 1);
+          op = 1 - k; bl = subBlurCqh(10.0, sh) * k;
+        }
+        el.style.opacity = op.toFixed(3);
+        el.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(4)})`;
+        el.style.filter = bl > 0.02 ? `blur(${bl.toFixed(3)}cqh)` : 'none';
+      }
+    }
+    nodes.topLead.forEach((lw) => {
+      if (evalT < lw.start) {
+        lw.el.style.opacity = '0';
+        return;
+      }
+      const dur = Math.max(0.01, lw.end - lw.start);
+      const inS = Math.min(0.085, dur * 0.5);
+      const outS = Math.min(0.115, dur - inS);
+      const outAt = lw.end - outS;
+      const dt = evalT - lw.start;
+      let op = 1, bl = 0;
+      if (dt < inS) {
+        const k = subAssPow(dt / Math.max(0.001, inS), 0.45);
+        op = k; bl = subBlurCqh(6.0, sh) * (1 - k);
+      } else if (outS > 0 && evalT > outAt) {
+        const k = subClamp((evalT - outAt) / outS, 0, 1);
+        op = 1 - k; bl = subBlurCqh(9.0, sh) * k;
+      }
+      lw.el.style.opacity = op.toFixed(3);
+      lw.el.style.filter = bl > 0.02 ? `blur(${bl.toFixed(3)}cqh)` : 'none';
+    });
+    if (nodes.lowDiff) {
+      const { el, data: d, isLarge } = nodes.lowDiff;
+      const dur = Math.max(0.01, d.t1 - d.t0);
+      const inS = Math.min(isLarge ? 0.070 : 0.090, dur * 0.5);
+      const outS = Math.min(isLarge ? 0.070 : 0.075, dur - inS);
+      const outAt = d.t1 - outS;
+      const dt = evalT - d.t0;
+      let op = 1, sc = 1, bl = 0;
+      if (dt < inS) {
+        const k = subAssPow(dt / Math.max(0.001, inS), 0.45);
+        op = k; sc = 0.95 + 0.05 * k; bl = subBlurCqh(isLarge ? 5.5 : 6.5, sh) * (1 - k);
+      } else if (outS > 0 && evalT > outAt) {
+        const k = subClamp((evalT - outAt) / outS, 0, 1);
+        op = 1 - k; bl = subBlurCqh(7.0, sh) * k;
+      }
+      el.style.opacity = op.toFixed(3);
+      el.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(4)})`;
+      el.style.filter = bl > 0.02 ? `blur(${bl.toFixed(3)}cqh)` : 'none';
+    }
+    if (nodes.lowNorm) {
+      const { el, data: n } = nodes.lowNorm;
+      const dur = Math.max(0.01, n.t1 - n.t0);
+      const inS = Math.min(dur < 0.180 ? 0.055 : 0.085, dur * 0.5);
+      const outS = Math.min(dur < 0.180 ? 0.045 : 0.075, dur - inS);
+      const outAt = n.t1 - outS;
+      const dt = evalT - n.t0;
+      let op = 1, sc = 1, bl = 0;
+      if (dt < inS) {
+        const k = subAssPow(dt / Math.max(0.001, inS), 0.45);
+        op = k; sc = 0.95 + 0.05 * k; bl = subBlurCqh(6.0, sh) * (1 - k);
+      } else if (outS > 0 && evalT > outAt) {
+        const k = subClamp((evalT - outAt) / outS, 0, 1);
+        op = 1 - k; bl = subBlurCqh(6.5, sh) * k;
+      }
+      el.style.opacity = op.toFixed(3);
+      el.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(4)})`;
+      el.style.filter = bl > 0.02 ? `blur(${bl.toFixed(3)}cqh)` : 'none';
+    }
+    return;
+  }
+
+  // Group-based presets (spotlight, stacked, punch, emerald, editorial, headline, marker)
+  const groups = plan.groups || [];
+  let gi = groups.findIndex((g) => atTime >= g.start && atTime < g.end);
+  let evalT = atTime;
+  if (gi < 0 && allowPausedFallback && groups.length) {
+    gi = 0;
+    for (let i = 0; i < groups.length; i++) {
+      if (groups[i].start <= atTime) gi = i;
+      else break;
+    }
+    const gPick = groups[gi];
+    evalT = Math.min(gPick.end - 0.05, Math.max(gPick.start + 0.35, gPick.end - 0.10));
+  }
+  if (gi < 0) {
+    clearSubtitleStageLayer();
+    return;
+  }
+  const g = groups[gi];
+  const gKey = `${layoutSig}|${gi}`;
+
+  if (stageAnimCache.groupKey !== gKey) {
+    layer.innerHTML = '';
+    const nodes = {};
+
+    if (styleKey === 'spotlight') {
+      const l1El = makeStageEl('sub-stage-el sub-f-jakarta-eb', g.l1.map((w) => w.text).join(' '));
+      const hasL2 = g.l2 && g.l2.length > 0;
+      l1El.style.left = `${posX}%`;
+      l1El.style.top = `calc(${posY}% + ${pxToCqh(hasL2 ? -21.5 : 6.5).toFixed(3)}cqh)`;
+      l1El.style.color = '#FFE800';
+      l1El.style.textShadow = `0 ${pxToCqh(2.0).toFixed(3)}cqh ${subBlurCqh(9.0, sh).toFixed(3)}cqh rgba(0,0,0,0.65)`;
+      layer.appendChild(l1El);
+      fitStageElHorizontal(l1El, SUB_EM_CQH.spotlight.l1 * sh, pxToCqh(-2.4), maxW);
+      nodes.l1 = { el: l1El, start: g.start, end: g.end, slideCqh: pxToCqh(18.0), blurStart: subBlurCqh(9.0, sh) };
+      if (hasL2) {
+        const l2El = makeStageEl('sub-stage-el sub-f-jakarta-eb', g.l2.map((w) => w.text).join(' '));
+        l2El.style.left = `${posX}%`;
+        l2El.style.top = `calc(${posY}% + ${pxToCqh(21.5).toFixed(3)}cqh)`;
+        l2El.style.color = '#FFFFFF';
+        l2El.style.textShadow = `0 ${pxToCqh(2.0).toFixed(3)}cqh ${subBlurCqh(9.0, sh).toFixed(3)}cqh rgba(0,0,0,0.65)`;
+        layer.appendChild(l2El);
+        fitStageElHorizontal(l2El, SUB_EM_CQH.spotlight.l2 * sh, pxToCqh(-1.6), maxW);
+        nodes.l2 = { el: l2El, start: g.l2_start, end: g.end, slideCqh: pxToCqh(14.0), blurStart: subBlurCqh(8.0, sh) };
+      }
+    } else if (styleKey === 'stacked') {
+      nodes.lines = [];
+      const nLines = g.lines.length;
+      g.lines.forEach((lineWords, li) => {
+        const row = makeStageEl('sub-stage-el sub-stage-row sub-f-inter-blk');
+        row.style.left = `${posX}%`;
+        row.style.top = `calc(${posY}% - ${pxToCqh((nLines - 1 - li) * 46.0).toFixed(3)}cqh)`;
+        row.style.transform = 'translate(-50%, -50%)';
+        row.style.color = '#FFFFFF';
+        const wordEls = [];
+        lineWords.forEach((w) => {
+          const sp = document.createElement('span');
+          sp.className = 'sub-stage-word';
+          sp.textContent = w.text;
+          sp.style.textShadow = `0 ${pxToCqh(2.0).toFixed(3)}cqh ${subBlurCqh(8.0, sh).toFixed(3)}cqh rgba(0,0,0,0.58)`;
+          row.appendChild(sp);
+          wordEls.push({ el: sp, start: w.start });
+        });
+        layer.appendChild(row);
+        fitStageElHorizontal(row, SUB_EM_CQH.stacked.main * sh, pxToCqh(-2.2), maxW, pxToCqh(16.5));
+        nodes.lines.push({ words: wordEls, nextLineT: li + 1 < nLines ? g.lines[li + 1][0].start : null, end: g.end });
+      });
+    } else if (styleKey === 'punch') {
+      const makePunchLine = (tokens, refSize, refFsp, italic, deltaY) => {
+        const line = makeStageEl('sub-stage-el sub-f-inter-blk');
+        line.style.left = `${posX}%`;
+        line.style.top = `calc(${posY}% + ${pxToCqh(deltaY).toFixed(3)}cqh)`;
+        line.style.color = '#FFFFFF';
+        line.style.textShadow = `0 ${pxToCqh(2.0).toFixed(3)}cqh ${subBlurCqh(8.0, sh).toFixed(3)}cqh rgba(0,0,0,0.58)`;
+        const tokEls = [];
+        tokens.forEach((t) => {
+          const sp = document.createElement('span');
+          sp.textContent = t.text;
+          sp.style.whiteSpace = 'pre';
+          line.appendChild(sp);
+          tokEls.push({ el: sp, orange: Boolean(t.orange) });
+        });
+        layer.appendChild(line);
+        const emCqh = refSize * 0.06474 * sh;
+        fitStageElHorizontal(line, emCqh, pxToCqh(refFsp), maxW);
+        return { el: line, tokens: tokEls, italic };
+      };
+      if (g.single) {
+        nodes.l1 = { ...makePunchLine(g.l1_tokens, g.l1_size, -2.6, g.l1_italic, 4.0), start: g.start, end: g.end };
+      } else {
+        nodes.l1 = { ...makePunchLine(g.l1_tokens, g.l1_size, -2.1, g.l1_italic, -24.0), start: g.start, end: g.end };
+        nodes.l2 = { ...makePunchLine(g.l2_tokens, g.l2_size, -2.6, false, 24.0), start: g.l2_start, end: g.end };
+      }
+    } else if (styleKey === 'emerald') {
+      const addHero = (word, tStart, deltaY) => {
+        const row = makeStageEl('sub-stage-el sub-stage-row sub-f-playfair-blk-i');
+        row.style.left = `${posX}%`;
+        row.style.top = `calc(${posY}% + ${pxToCqh(deltaY).toFixed(3)}cqh)`;
+        row.style.transform = 'translate(-50%, -50%)';
+        row.style.color = '#16EA14';
+        row.style.textShadow = `0 0 ${subBlurCqh(13.0, sh).toFixed(3)}cqh rgba(14,224,12,0.68), 0 0 ${subBlurCqh(28.0, sh).toFixed(3)}cqh rgba(14,224,12,0.44), 0 ${pxToCqh(2.0).toFixed(3)}cqh ${subBlurCqh(10.0, sh).toFixed(3)}cqh rgba(0,0,0,0.45)`;
+        const chEls = [];
+        const nCh = Math.max(1, word.length);
+        const availS = Math.max(0.06, (g.end - tStart) - 0.145);
+        const staggerS = nCh > 1 ? Math.min(0.050, availS / Math.max(1, nCh - 1)) : 0;
+        for (let k = 0; k < word.length; k++) {
+          const sp = document.createElement('span');
+          sp.className = 'sub-stage-ch';
+          sp.textContent = word[k];
+          row.appendChild(sp);
+          if (word[k] !== ' ') {
+            const tCh = Math.min(Math.max(tStart, g.end - 0.06), tStart + k * staggerS);
+            chEls.push({ el: sp, tCh });
+          }
+        }
+        layer.appendChild(row);
+        fitStageElHorizontal(row, SUB_EM_CQH.emerald.hero * sh, pxToCqh(-3.0), maxW);
+        return { chars: chEls, end: g.end, riseCqh: pxToCqh(24.0), blurStart: subBlurCqh(9.5, sh) };
+      };
+      const addWhite = (wList, deltaY, emCqh, fsp, sw) => {
+        if (!wList.length) return [];
+        const row = makeStageEl('sub-stage-el sub-stage-row sub-f-inter-blk');
+        row.style.left = `${posX}%`;
+        row.style.top = `calc(${posY}% + ${pxToCqh(deltaY).toFixed(3)}cqh)`;
+        row.style.transform = 'translate(-50%, -50%)';
+        row.style.color = '#FFFFFF';
+        const wEls = [];
+        wList.forEach((w) => {
+          const sp = document.createElement('span');
+          sp.className = 'sub-stage-word';
+          sp.textContent = w.text;
+          sp.style.textShadow = `0 ${pxToCqh(2.0).toFixed(3)}cqh ${subBlurCqh(8.0, sh).toFixed(3)}cqh rgba(0,0,0,0.62)`;
+          row.appendChild(sp);
+          wEls.push({ el: sp, start: w.start, end: g.end });
+        });
+        layer.appendChild(row);
+        fitStageElHorizontal(row, emCqh * sh, pxToCqh(fsp), maxW, pxToCqh(sw));
+        return wEls;
+      };
+      if (g.kind === 'hero_top') {
+        nodes.hero = addHero(g.hero, g.hero_t, -37.0);
+        nodes.white = addWhite(g.words, 41.0, SUB_EM_CQH.emerald.comp, -2.4, 14.5);
+      } else if (g.kind === 'hero_bottom') {
+        nodes.white = addWhite(g.words, -39.0, SUB_EM_CQH.emerald.topComp, -2.4, 15.0);
+        nodes.hero = addHero(g.hero, g.hero_t, 31.0);
+      } else {
+        nodes.white = addWhite(g.words, 0.0, SUB_EM_CQH.emerald.norm, -1.5, 10.5);
+      }
+    } else if (styleKey === 'editorial') {
+      const xLeftPct = subClamp(48 / 606 * 100 + (posX - 50), 4, 40);
+      const xLeftPx = (xLeftPct / 100) * frameW;
+      const edMaxW = Math.max(frameW * 0.45, frameW - xLeftPx - frameW * 0.07);
+      const addSm = (wList, startXPx, deltaY) => {
+        if (!wList.length) return { el: null, words: [] };
+        const row = makeStageEl('sub-stage-el sub-stage-row sub-f-outfit-m');
+        row.style.left = `${startXPx.toFixed(1)}px`;
+        row.style.top = `calc(${posY}% + ${pxToCqh(deltaY).toFixed(3)}cqh)`;
+        row.style.transform = 'translate(0, -50%)';
+        row.style.color = '#F5F4EB';
+        const wEls = [];
+        wList.forEach((w) => {
+          const sp = document.createElement('span');
+          sp.className = 'sub-stage-word';
+          sp.textContent = w.text;
+          sp.style.textShadow = `0 ${pxToCqh(2.0).toFixed(3)}cqh ${subBlurCqh(7.0, sh).toFixed(3)}cqh rgba(0,0,0,0.55)`;
+          row.appendChild(sp);
+          wEls.push({ el: sp, start: w.start, end: g.end });
+        });
+        layer.appendChild(row);
+        fitStageElHorizontal(row, SUB_EM_CQH.editorial.small * sh, pxToCqh(-0.4), edMaxW, pxToCqh(10.5));
+        return { el: row, words: wEls };
+      };
+      const l1 = addSm(g.l1, xLeftPx, -48.0);
+      const heroEl = makeStageEl('sub-stage-el sub-f-playfair-b', g.hero.text);
+      heroEl.style.left = `${xLeftPx.toFixed(1)}px`;
+      heroEl.style.top = `${posY}%`;
+      heroEl.style.transform = 'translate(0, -50%)';
+      heroEl.style.color = '#F7F3DA';
+      heroEl.style.textShadow = `0 ${pxToCqh(2.0).toFixed(3)}cqh ${subBlurCqh(7.0, sh).toFixed(3)}cqh rgba(0,0,0,0.55)`;
+      layer.appendChild(heroEl);
+      fitStageElHorizontal(heroEl, SUB_EM_CQH.editorial.hero * sh, pxToCqh(-2.4), edMaxW);
+      const heroWpx = heroEl.scrollWidth || 0;
+      const l3 = addSm(g.l3, xLeftPx, 50.0);
+      if (l3.el) {
+        const l3Wpx = l3.el.scrollWidth || 0;
+        const rpadPx = 12.0 * shPx;
+        l3.el.style.left = `${Math.max(xLeftPx, xLeftPx + heroWpx + rpadPx - l3Wpx).toFixed(1)}px`;
+      }
+      nodes.l1 = l1.words;
+      nodes.l3 = l3.words;
+      nodes.hero = { el: heroEl, start: g.hero.start, end: g.end };
+    } else if (styleKey === 'headline') {
+      const addSmRow = (wList, deltaY) => {
+        if (!wList.length) return { el: null, words: [] };
+        const row = makeStageEl('sub-stage-el sub-stage-row sub-f-jakarta-b');
+        row.style.top = `calc(${posY}% + ${pxToCqh(deltaY).toFixed(3)}cqh)`;
+        row.style.transform = 'translate(0, -50%)';
+        row.style.color = '#FFFFFF';
+        const wEls = [];
+        wList.forEach((w) => {
+          const sp = document.createElement('span');
+          sp.className = 'sub-stage-word';
+          sp.textContent = w.text;
+          sp.style.textShadow = `0 ${pxToCqh(3.0).toFixed(3)}cqh ${subBlurCqh(8.0, sh).toFixed(3)}cqh rgba(0,0,0,0.58)`;
+          row.appendChild(sp);
+          wEls.push({ el: sp, start: w.start, end: g.end });
+        });
+        layer.appendChild(row);
+        fitStageElHorizontal(row, SUB_EM_CQH.headline.small * sh, pxToCqh(-1.1), maxW, pxToCqh(13.0));
+        return { el: row, words: wEls };
+      };
+      if (g.kind === 'conn') {
+        const conn = addSmRow(g.words, 0);
+        if (conn.el) {
+          conn.el.style.left = `${posX}%`;
+          conn.el.style.transform = 'translate(-50%, -50%)';
+        }
+        nodes.small = conn.words;
+      } else {
+        const cxPx = (posX / 100) * frameW;
+        const heroEl = makeStageEl('sub-stage-el sub-f-anton', g.hero.text);
+        heroEl.style.left = `${posX}%`;
+        heroEl.style.top = `${posY}%`;
+        heroEl.style.transform = 'translate(-50%, -50%)';
+        heroEl.style.color = '#FFFFFF';
+        heroEl.style.textShadow = `0 ${pxToCqh(3.0).toFixed(3)}cqh ${subBlurCqh(8.0, sh).toFixed(3)}cqh rgba(0,0,0,0.58)`;
+        layer.appendChild(heroEl);
+        const hrRatio = fitStageElHorizontal(heroEl, SUB_EM_CQH.headline.hero * sh, pxToCqh(0.5), maxW);
+        const vRatio = 0.35 + 0.65 * hrRatio;
+        const heroWpx = heroEl.scrollWidth || 0;
+        const hLeft = Math.max(frameW * 0.05, cxPx - heroWpx * 0.5);
+        const hRight = Math.min(frameW * 0.95, cxPx + heroWpx * 0.5);
+        const l1 = addSmRow(g.l1, -96.0 * vRatio);
+        if (l1.el) l1.el.style.left = `${hLeft.toFixed(1)}px`;
+        const l3 = addSmRow(g.l3, 94.0 * vRatio);
+        if (l3.el) l3.el.style.left = `${Math.max(frameW * 0.05, hRight - (l3.el.scrollWidth || 0)).toFixed(1)}px`;
+        nodes.small = [...l1.words, ...l3.words];
+        nodes.hero = { el: heroEl, start: g.hero.start, end: g.end };
+      }
+    } else if (styleKey === 'marker') {
+      const hasL2 = g.l2 && g.l2.length > 0;
+      const l1El = makeStageEl('sub-stage-el sub-f-urbanist-l', g.l1.map((w) => w.text).join(' '));
+      l1El.style.left = `${posX}%`;
+      l1El.style.top = `calc(${posY}% + ${pxToCqh(hasL2 ? -22.0 : -2.0).toFixed(3)}cqh)`;
+      l1El.style.color = '#FFFFFF';
+      l1El.style.textShadow = `0 ${pxToCqh(2.0).toFixed(3)}cqh ${subBlurCqh(8.0, sh).toFixed(3)}cqh rgba(0,0,0,0.58)`;
+      layer.appendChild(l1El);
+      fitStageElHorizontal(l1El, SUB_EM_CQH.marker.l1 * sh, pxToCqh(-0.6), frameW * (550 / 606));
+      nodes.l1 = { el: l1El, start: g.start, end: g.end, blurStart: subBlurCqh(12.0, sh) };
+      if (hasL2) {
+        const row = makeStageEl('sub-stage-el sub-stage-row sub-f-kalam-b');
+        row.style.left = `${posX}%`;
+        row.style.top = `calc(${posY}% + ${pxToCqh(22.0).toFixed(3)}cqh)`;
+        row.style.transform = 'translate(-50%, -50%)';
+        row.style.color = '#FFE400';
+        const wEls = [];
+        g.l2.forEach((w) => {
+          const sp = document.createElement('span');
+          sp.className = 'sub-stage-word';
+          sp.textContent = w.text;
+          sp.style.textShadow = `0 0 ${subBlurCqh(14.0, sh).toFixed(3)}cqh rgba(255,224,0,0.54), 0 ${pxToCqh(2.5).toFixed(3)}cqh ${subBlurCqh(7.0, sh).toFixed(3)}cqh rgba(0,0,0,0.45)`;
+          row.appendChild(sp);
+          wEls.push({ el: sp, start: w.start, end: g.end });
+        });
+        layer.appendChild(row);
+        fitStageElHorizontal(row, SUB_EM_CQH.marker.l2 * sh, pxToCqh(-1.6), frameW * (550 / 606), pxToCqh(18.0));
+        nodes.l2 = wEls;
+      }
+    }
+
+    stageAnimCache.groupKey = gKey;
+    stageAnimCache.style = styleKey;
+    stageAnimCache.nodes = nodes;
+  }
+
+  const { nodes } = stageAnimCache;
+  if (styleKey === 'spotlight') {
+    const evalLine = (ln) => {
+      if (!ln) return;
+      if (evalT < ln.start) { ln.el.style.opacity = '0'; return; }
+      const dur = Math.max(0.04, Math.min(0.165, (ln.end - ln.start) * 0.8));
+      const u = subClamp((evalT - ln.start) / dur, 0, 1);
+      const k = subAssPow(u, 0.45);
+      const bl = ln.blurStart * (1 - k);
+      ln.el.style.opacity = k.toFixed(3);
+      ln.el.style.transform = `translate(-50%, calc(-50% + ${((1 - u) * ln.slideCqh).toFixed(3)}cqh))`;
+      ln.el.style.filter = bl > 0.02 ? `blur(${bl.toFixed(3)}cqh)` : 'none';
+    };
+    evalLine(nodes.l1);
+    evalLine(nodes.l2);
+  } else if (styleKey === 'stacked') {
+    nodes.lines.forEach((ln) => {
+      const dimK = ln.nextLineT !== null && evalT >= ln.nextLineT
+        ? subAssPow(subClamp((evalT - ln.nextLineT) / 0.220, 0, 1), 0.6)
+        : 0;
+      const col = dimK > 0 ? subLerpHex('#FFFFFF', '#D6D6D6', dimK) : '#FFFFFF';
+      ln.words.forEach((w) => {
+        if (evalT < w.start) { w.el.style.visibility = 'hidden'; return; }
+        const dur = Math.max(0.035, Math.min(0.115, (ln.end - w.start) * 0.85));
+        const op = subAssPow(subClamp((evalT - w.start) / dur, 0, 1), 0.5);
+        w.el.style.visibility = 'visible';
+        w.el.style.opacity = op.toFixed(3);
+        w.el.style.color = col;
+      });
+    });
+  } else if (styleKey === 'punch') {
+    const evalPunch = (ln) => {
+      if (!ln) return;
+      if (evalT < ln.start) { ln.el.style.opacity = '0'; return; }
+      const dur = Math.max(0.06, Math.min(0.200, (ln.end - ln.start) * 0.85));
+      const dt = evalT - ln.start;
+      const k = subAssPow(subClamp(dt / dur, 0, 1), 0.42);
+      const sc = 0.92 + 0.08 * k;
+      const bl = subBlurCqh(11.5, sh) * (1 - k);
+      const op = 0.80 + 0.20 * k;
+      const skew = ln.italic ? ' skewX(-9.1deg)' : '';
+      ln.el.style.opacity = op.toFixed(3);
+      ln.el.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(4)})${skew}`;
+      ln.el.style.filter = bl > 0.02 ? `blur(${bl.toFixed(3)}cqh)` : 'none';
+      const b0 = Math.min(0.040, Math.max(0, dur - 0.040));
+      const b1 = Math.min(0.200, dur);
+      const bloomK = b1 > b0 ? subAssPow(subClamp((dt - b0) / (b1 - b0), 0, 1), 0.45) : 1;
+      ln.tokens.forEach((t) => {
+        t.el.style.color = t.orange ? subLerpHex('#FFFFFF', '#FFB25C', bloomK) : '#FFFFFF';
+      });
+    };
+    evalPunch(nodes.l1);
+    evalPunch(nodes.l2);
+  } else if (styleKey === 'emerald') {
+    if (nodes.hero) {
+      nodes.hero.chars.forEach((c) => {
+        if (evalT < c.tCh) { c.el.style.visibility = 'hidden'; return; }
+        const dur = Math.max(0.04, Math.min(0.145, (nodes.hero.end - c.tCh) * 0.85));
+        const u = subClamp((evalT - c.tCh) / dur, 0, 1);
+        const e = subAssPow(u, 0.35);
+        const bl = nodes.hero.blurStart * (1 - e);
+        c.el.style.visibility = 'visible';
+        c.el.style.transform = `translateY(${((1 - u) * nodes.hero.riseCqh).toFixed(3)}cqh)`;
+        c.el.style.filter = bl > 0.02 ? `blur(${bl.toFixed(3)}cqh)` : 'none';
+      });
+    }
+    (nodes.white || []).forEach((w) => {
+      if (evalT < w.start) { w.el.style.visibility = 'hidden'; return; }
+      const dur = Math.max(0.035, Math.min(0.110, (w.end - w.start) * 0.85));
+      w.el.style.visibility = 'visible';
+      w.el.style.opacity = subAssPow(subClamp((evalT - w.start) / dur, 0, 1), 0.5).toFixed(3);
+    });
+  } else if (styleKey === 'editorial') {
+    const fadeW = (list) => (list || []).forEach((w) => {
+      if (evalT < w.start) { w.el.style.visibility = 'hidden'; return; }
+      const dur = Math.max(0.035, Math.min(0.100, (w.end - w.start) * 0.85));
+      w.el.style.visibility = 'visible';
+      w.el.style.opacity = subAssPow(subClamp((evalT - w.start) / dur, 0, 1), 0.5).toFixed(3);
+    });
+    fadeW(nodes.l1);
+    fadeW(nodes.l3);
+    if (nodes.hero) {
+      const h = nodes.hero;
+      if (evalT < h.start) {
+        h.el.style.visibility = 'hidden';
+      } else {
+        const dur = Math.max(0.035, Math.min(0.100, (h.end - h.start) * 0.85));
+        h.el.style.visibility = 'visible';
+        h.el.style.opacity = subAssPow(subClamp((evalT - h.start) / dur, 0, 1), 0.5).toFixed(3);
+      }
+    }
+  } else if (styleKey === 'headline') {
+    (nodes.small || []).forEach((w) => {
+      if (evalT < w.start) { w.el.style.visibility = 'hidden'; return; }
+      const dur = Math.max(0.035, Math.min(0.090, (w.end - w.start) * 0.85));
+      w.el.style.visibility = 'visible';
+      w.el.style.opacity = subAssPow(subClamp((evalT - w.start) / dur, 0, 1), 0.5).toFixed(3);
+    });
+    if (nodes.hero) {
+      const h = nodes.hero;
+      if (evalT < h.start) {
+        h.el.style.visibility = 'hidden';
+      } else {
+        const dur = Math.max(0.035, Math.min(0.090, (h.end - h.start) * 0.85));
+        h.el.style.visibility = 'visible';
+        h.el.style.opacity = subAssPow(subClamp((evalT - h.start) / dur, 0, 1), 0.5).toFixed(3);
+      }
+    }
+  } else if (styleKey === 'marker') {
+    const l1 = nodes.l1;
+    if (l1) {
+      if (evalT < l1.start) {
+        l1.el.style.opacity = '0';
+      } else {
+        const dur = Math.min(0.150, Math.max(0.02, (l1.end - l1.start) * 0.5));
+        const k = subAssPow(subClamp((evalT - l1.start) / dur, 0, 1), 0.45);
+        const bl = l1.blurStart * (1 - k);
+        l1.el.style.opacity = k.toFixed(3);
+        l1.el.style.transform = `translate(-50%, -50%) scale(${(0.95 + 0.05 * k).toFixed(4)})`;
+        l1.el.style.filter = bl > 0.02 ? `blur(${bl.toFixed(3)}cqh)` : 'none';
+      }
+    }
+    (nodes.l2 || []).forEach((w) => {
+      if (evalT < w.start) { w.el.style.visibility = 'hidden'; return; }
+      const dur = Math.min(0.090, Math.max(0.02, (w.end - w.start) * 0.5));
+      const k = subAssPow(subClamp((evalT - w.start) / dur, 0, 1), 0.40);
+      const bl = subBlurCqh(9.5, sh) * (1 - k);
+      w.el.style.visibility = 'visible';
+      w.el.style.opacity = k.toFixed(3);
+      w.el.style.transform = `scale(${(0.94 + 0.06 * k).toFixed(4)})`;
+      w.el.style.filter = bl > 0.02 ? `blur(${bl.toFixed(3)}cqh)` : 'none';
+    });
+  }
+}
+
 function updateSubtitleOverlay(skipInputSync = false) {
   const box = document.getElementById('subtitleOverlay');
   if (isFullVideoMode()) {
     box?.classList.add('hidden');
+    clearSubtitleStageLayer();
     lastSubtitleRenderKey = 'hidden';
     return;
   }
@@ -1460,50 +2730,52 @@ function updateSubtitleOverlay(skipInputSync = false) {
   }
 
   const preset = getSubPreset(state.subStyle);
-  if (preset.id === 'none' || !disp || !disp.text.trim()) {
+  const hasCues = Array.isArray(clip?.cues) && clip.cues.length > 0;
+  if (preset.id === 'none' || !hasCues) {
     box.classList.add('hidden');
+    clearSubtitleStageLayer();
     lastSubtitleRenderKey = 'hidden';
     return;
   }
 
   let posX = 50;
   let posY = preset.defaultY || 78;
-  if (state.subPos === 'top') posY = 18;
+  if (state.subPos === 'top') posY = preset.id === 'selene' ? 18 : 20;
   else if (state.subPos === 'middle') posY = 50;
   else if (state.subPos === 'custom') { posX = state.posX; posY = state.posY; }
 
   const sizeScale = getSizeScale();
-  const posKey = `${preset.id}|${posX.toFixed(1)}|${posY.toFixed(1)}|${sizeScale.toFixed(3)}`;
 
-  let nextHtml = '';
-  let contentKey = '';
+  // New v3.4.0 presets render inside #subtitleStageLayer with 60fps time-driven animations
   if (preset.id !== 'selene') {
-    const cueWords = resolveCueWordsForDisplay(disp, clip);
-    const winWords = sliceKaraokeWindow(cueWords, state.currentTime, preset.wordsPerLine || 3, state.playing);
-    if (winWords.length) {
-      contentKey = winWords.map((w) => `${w.isActive ? '1' : '0'}:${w.text}`).join('|');
-      nextHtml = winWords
-        .map((w) => `<span class="sub-word ${w.isActive ? 'is-active' : ''}">${escHtml(w.text)}</span>`)
-        .join(' ');
-    }
+    box.className = 'subtitle-overlay-box is-drag-proxy';
+    box.style.left = `${posX}%`;
+    box.style.top = `${posY}%`;
+    box.style.fontSize = '';
+    box.innerHTML = '';
+    renderAnimatedSubtitleStage(preset, clip, state.currentTime, posX, posY, sizeScale);
+    lastSubtitleRenderKey = `stage:${preset.id}`;
+    return;
   }
 
-  if (!nextHtml) {
-    const lines = splitIntoTwoBalancedLines(disp.text);
-    let activeLineIdx = 0;
-    if (lines.length > 1) {
-      const rawSplit = Number(disp.splitTime);
-      const hasSplit = Number.isFinite(rawSplit) && rawSplit > disp.start && rawSplit < disp.end;
-      const charRatio = Math.max(0.25, Math.min(0.75, lines[0].length / Math.max(1, lines[0].length + lines[1].length)));
-      const splitAt = hasSplit ? rawSplit : (disp.start + Math.max(0.2, disp.end - disp.start) * charRatio);
-      activeLineIdx = state.currentTime >= splitAt ? 1 : 0;
-    }
-    contentKey = `s:${activeLineIdx}:${lines.join('\n')}`;
-    nextHtml = lines
-      .map((ln, idx) => `<span class="sub-line ${idx === activeLineIdx ? '' : 'is-muted'}">${escHtml(ln)}</span>`)
-      .join('');
+  clearSubtitleStageLayer();
+  if (!disp || !disp.text.trim()) {
+    box.classList.add('hidden');
+    lastSubtitleRenderKey = 'hidden';
+    return;
   }
 
+  const posKey = `${preset.id}|${posX.toFixed(1)}|${posY.toFixed(1)}|${sizeScale.toFixed(3)}`;
+  const lines = splitIntoTwoBalancedLines(disp.text);
+  let activeLineIdx = 0;
+  if (lines.length > 1) {
+    const rawSplit = Number(disp.splitTime);
+    const hasSplit = Number.isFinite(rawSplit) && rawSplit > disp.start && rawSplit < disp.end;
+    const charRatio = Math.max(0.25, Math.min(0.75, lines[0].length / Math.max(1, lines[0].length + lines[1].length)));
+    const splitAt = hasSplit ? rawSplit : (disp.start + Math.max(0.2, disp.end - disp.start) * charRatio);
+    activeLineIdx = state.currentTime >= splitAt ? 1 : 0;
+  }
+  const contentKey = `s:${activeLineIdx}:${lines.join('\n')}`;
   const renderKey = `${clip?.id || ''}|${posKey}|${contentKey}`;
   if (renderKey === lastSubtitleRenderKey && !box.classList.contains('hidden')) {
     return;
@@ -1514,7 +2786,9 @@ function updateSubtitleOverlay(skipInputSync = false) {
   box.style.left = `${posX}%`;
   box.style.top = `${posY}%`;
   box.style.fontSize = `calc(${preset.baseCqh}cqh * ${sizeScale.toFixed(3)})`;
-  box.innerHTML = nextHtml;
+  box.innerHTML = lines
+    .map((ln, idx) => `<span class="sub-line ${idx === activeLineIdx ? '' : 'is-muted'}">${escHtml(ln)}</span>`)
+    .join('');
 }
 
 let stageExpanded = false;
@@ -1543,6 +2817,8 @@ window.addEventListener('resize', () => {
       renderRuler();
       updatePlayhead();
       paintFvBlockFilmstrips(true);
+    } else if (activeClip()) {
+      updateSubtitleOverlay(true);
     }
   }, 60);
 });
@@ -3502,6 +4778,7 @@ function applyStudioModeLayout() {
     document.getElementById('panelSubtitle')?.classList.add('hidden');
     document.getElementById('panelCaption')?.classList.add('hidden');
     document.getElementById('subtitleOverlay')?.classList.add('hidden');
+    clearSubtitleStageLayer();
     applyFvRightPanelMode();
   } else {
     document.getElementById('panelFvBasic')?.classList.add('hidden');
@@ -7261,6 +8538,7 @@ function undoTranslateCues() {
   delete clip._prevTranslateWords;
   document.getElementById('btnUndoTranslate')?.classList.add('hidden');
   lastSubtitleRenderKey = '';
+  invalidateSubtitleStage();
   updateSubtitleOverlay();
   scheduleDraftSave();
   setTranslateStatus('Restored original subtitles.', false);
@@ -7298,6 +8576,7 @@ async function translateStudioCues() {
     clip.words = Array.isArray(data.words) ? data.words : [];
     document.getElementById('btnUndoTranslate')?.classList.remove('hidden');
     lastSubtitleRenderKey = '';
+    invalidateSubtitleStage();
     updateSubtitleOverlay();
     scheduleDraftSave();
     setTranslateStatus(`Translated ${clip.cues.length} lines to ${langLabel}.`, false);
@@ -7540,7 +8819,7 @@ async function init() {
     applyStudioModeLayout();
 
     const ui = data.ui || {};
-    state.subStyle = SUBTITLE_PRESETS.some((p) => p.id === ui.subStyle) ? ui.subStyle : 'none';
+    state.subStyle = resolveSubStyle(ui.subStyle, 'none');
     state.subSize = ui.subSize || 'medium';
     state.customScale = typeof ui.customScale === 'number' ? ui.customScale : 100;
     state.subPos = ui.subPos || 'bottom';

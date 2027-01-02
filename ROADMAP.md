@@ -12,6 +12,7 @@ Items below are listed by priority rather than tied to fixed version numbers, so
 
 ### Later
 
+- **Subtitle upgrade.** AI Clipper Studio includes 9 subtitle styles (Selene, Spotlight, Stacked, Punch, Emerald, Editorial, Headline, Invert, Marker) with 8 newly bundled static OFL fonts (14 total), 1:1 animated live preview, and native 60fps FFmpeg export.
 - **Full Video Studio captions.** Bring inline subtitle editing and caption styles into Full Video Studio and Video Trimmer workspaces.
 - **Local video file import.** Load local recordings from OBS, cameras, or offline podcasts directly into AI Clipper and Full Video Studio without uploading to a platform first.
 - **Batch clip export and job queue.** Export multiple clips from one workspace in a single pass and queue multiple URLs without waiting for each job to finish manually.
